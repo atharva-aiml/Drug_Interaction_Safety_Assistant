@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import ReactMarkdown from "react-markdown";
+import { SafeMarkdown } from "./SafeMarkdown";
 import type {
   AuthResponse,
   ChatMessage,
@@ -47,7 +47,7 @@ function StreamingBubble({ text }: { text: string }) {
   return (
     <div className="chat-message chat-message-assistant">
       <div className="chat-message-assistant-body chat-message-markdown">
-        {text ? <ReactMarkdown>{text}</ReactMarkdown> : null}
+        {text ? <SafeMarkdown>{text}</SafeMarkdown> : null}
       </div>
     </div>
   );

@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { v4 as uuid } from "uuid";
 import { asyncHandler } from "../../lib/asyncHandler.js";
-import { requireAuth } from "../auth/auth.middleware.js";
+import { requireAdmin, requireAuth } from "../auth/auth.middleware.js";
 import { InteractionValidationError } from "./domain/interaction.js";
 import { DrugNotFoundError } from "./application/ports.js";
 import { createInteraction } from "./application/useCases.js";
@@ -12,7 +12,7 @@ export const interactionRepository = new Neo4jInteractionRepository();
 const catalog = new Neo4jDrugCatalog();
 
 export const interactionRouter = Router();
-interactionRouter.use(requireAuth);
+interactionRouter.use(requireAuth, requireAdmin);
 
 interactionRouter.post("/", asyncHandler(async (req, res) => {
   const { drugAId, drugBId, severity, riskDescription, tip } = req.body ?? {};

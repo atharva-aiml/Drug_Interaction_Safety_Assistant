@@ -93,9 +93,14 @@ Field names use camelCase, matching the TypeScript codebase on both sides of the
 | | `resultSummary` | JSON (stored as a JSON string property) | Risk counts by severity, plus (**extended V0.9**) the full original `risks` array on success — needed so SCR-007's "reopen read-only" can show the real original result without re-running the traversal; on failure, `status:"failed"` + `errorMessage`, zero risks |
 | | `createdAt` | datetime | |
 | **User** *(added in Build Plan V0.1)* | `id` | UUID | Primary key |
-| | `username` | string | Unique — enforced by constraint |
+| | `username` | string | Unique — enforced by constraint. Display spelling as registered |
+| | `usernameLower` | string *(added in the security hardening pass)* | `toLower(username)`; unique constraint — usernames are case-insensitive, so look-alike "Alice"/"alice" accounts can't coexist. All login lookups use it |
 | | `passwordHash` | string | bcrypt hash, never the plaintext password |
 | | `role` | enum(`standard`, `admin`) | Distinguishes account type; no route currently gates on it (see §5) |
+| **AuthSession** *(added in the security hardening pass)* | `id` | UUID | Primary key; the JWT's `sid` claim. A token is only accepted while its session node exists and is unexpired — logout deletes it |
+| | `createdAt` / `expiresAt` | datetime (ISO string) | Expired sessions of a user are pruned at that user's next login |
+| **RateLimitCounter** *(added in the security hardening pass)* | `key` | string | Unique; SHA-256 of limiter prefix + client key (no raw IP/username stored) |
+| | `hits` / `resetAt` | int / epoch ms | Shared login/sign-up/LLM rate-limit counters across API instances; expired ones are swept opportunistically |
 | **ImportJob** *(added in Build Plan V0.10)* | `id` | UUID | Primary key |
 | | `entityType` | enum(`drug`) | Open union in code; only `drug` has an implemented parser |
 | | `status` | enum(`queued`, `validating`, `importing`, `complete`, `failed`) | |
@@ -117,6 +122,7 @@ The `User` node wasn't in the original schema — §5's auth flow implied "a sto
 | `CONTAINS_ALLERGEN` | Drug → Allergen | `id`, `severity` (same enum) | many-to-many |
 | `HAS_SIDE_EFFECT` | Drug → SideEffect | — | many-to-many |
 | `REFERENCED` | QueryLogEntry → Patient | — | optional, zero-or-one (absent for ad-hoc queries) |
+| `HAS_AUTH_SESSION` | User → AuthSession | — | one-to-many (one per active login) |
 
 **Extended in Build Plan V0.4:** `CONTRAINDICATED_FOR` and `CONTAINS_ALLERGEN` originally had no properties. Both now carry `id` (for the same relationship-uniqueness constraint pattern as `INTERACTS_WITH`) and `severity`, applying the same business rule uniformly: an allergy conflict ranges from a mild rash to anaphylaxis, and a contraindication can be relative or absolute, so both need the same severity signal `INTERACTS_WITH` already required — a risk without a severity can't be sorted or filtered (REQ-015) or rendered with a severity badge (Design System §1) regardless of which relationship produced it.
 
@@ -163,9 +169,9 @@ Error responses share one shape across every endpoint: `{ error: { code, message
 ## 5. Auth Flow
 
 1. **Credential acquisition.** Human users (doctors, pharmacists, clinical decision-support staff) authenticate interactively via `POST /auth/login` (username + password) and receive a short-lived JWT. Machine clients (healthcare IT/AI developer integrations) instead use a long-lived API key issued out of band by an admin and stored in the graph DB's key/role table — both credential types are presented identically to the API (step 2).
-2. Every subsequent request carries the credential as `Authorization: Bearer <token-or-key>`.
+2. Every subsequent request carries the credential either as the HttpOnly `disa_session` cookie set by `POST /auth/login` (the web app — page scripts can't read it; cookie-authenticated writes must also send the `X-DISA-Client` header as a CSRF check) or as `Authorization: Bearer <token-or-key>` (API clients, and the web app's in-memory fallback when a browser refuses the cookie). *(Cookie + server-side sessions added in the security hardening pass.)*
 3. SD-002 (API Service) hands every incoming request to SD-003 (Auth Middleware) before any route handler runs.
-4. SD-003 validates the credential: JWT signature + expiry check for tokens, or a key lookup against SD-007's key/role table for API keys.
+4. SD-003 validates the credential: JWT signature + expiry (+ issuer/audience) check for tokens, then a lookup that the token's `AuthSession` still exists for that user, or a key lookup against SD-007's key/role table for API keys. The role attached in step 6 is the user's CURRENT role from SD-007, not the one in the token, so demotion, account deletion and logout take effect on the next request.
 5. If invalid, expired, or missing: SD-003 short-circuits with `401 Unauthorized` — no other backend module is invoked.
 6. If valid: SD-003 attaches the resolved identity and role (`standard` | `admin`) to the request context.
 7. SD-002 routes to the target module. No route currently requires `role === admin` — `POST /admin/import`/`GET /admin/import/{job_id}` were admin-gated through V0.11 but that gate was removed in V0.12; the `requireAdmin` middleware still exists in SD-003 (`403 Forbidden` for an authenticated non-admin) for any future route that needs it.

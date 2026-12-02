@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { v4 as uuid } from "uuid";
 import { asyncHandler } from "../../lib/asyncHandler.js";
-import { requireAuth } from "../auth/auth.middleware.js";
+import { requireAdmin, requireAuth } from "../auth/auth.middleware.js";
 import { ContraindicationValidationError } from "./domain/contraindicationLink.js";
 import { DiseaseNotFoundError, DrugNotFoundError } from "./application/ports.js";
 import { createContraindication } from "./application/useCases.js";
@@ -13,7 +13,7 @@ const drugCatalog = new Neo4jDrugCatalog();
 const diseaseCatalog = new Neo4jDiseaseCatalog();
 
 export const contraindicationRouter = Router();
-contraindicationRouter.use(requireAuth);
+contraindicationRouter.use(requireAuth, requireAdmin);
 
 contraindicationRouter.post("/", asyncHandler(async (req, res) => {
   const { drugId, diseaseId, severity } = req.body ?? {};

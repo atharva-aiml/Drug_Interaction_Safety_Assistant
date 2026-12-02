@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { asyncHandler } from "../../lib/asyncHandler.js";
-import { requireAuth } from "../auth/auth.middleware.js";
+import { requireAdmin, requireAuth } from "../auth/auth.middleware.js";
 import { createAllergen, listAllergens } from "./allergen.repository.js";
 
 export const allergenRouter = Router();
@@ -10,7 +10,7 @@ allergenRouter.get("/", asyncHandler(async (_req, res) => {
   res.status(200).json(await listAllergens());
 }));
 
-allergenRouter.post("/", asyncHandler(async (req, res) => {
+allergenRouter.post("/", requireAdmin, asyncHandler(async (req, res) => {
   const { name } = req.body ?? {};
   if (typeof name !== "string" || !name.trim()) {
     return res.status(400).json({ error: { code: "VALIDATION_ERROR", message: "name is required." } });

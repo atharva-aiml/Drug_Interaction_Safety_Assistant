@@ -10,13 +10,38 @@
  * unit-tested alone, same precedent as the web-side domain layer.
  */
 
-/** Trims, drops empties, and case-insensitively dedupes while keeping first-seen casing. */
+export const MAX_MEDICATIONS = 25;
+const MAX_NAME_LENGTH = 60;
+const MAX_NAME_WORDS = 6;
+// Letters/digits first, then letters, digits, spaces and the punctuation real
+// drug names use ("Co-amoxiclav", "Vitamin B12", "Amoxicillin/Clavulanate").
+const NAME_PATTERN = /^[\p{L}\p{N}][\p{L}\p{N} .,'()/+%-]*$/u;
+
+/**
+ * Prompt-injection guard: the PDF text is untrusted, and the LLM that reads it
+ * can be talked into returning arbitrary strings ("ignore previous
+ * instructions and..."). Whatever comes back is only allowed through if it
+ * looks like a medication name, so injected sentences, URLs or markup never
+ * reach the chat message built from it.
+ */
+export function isPlausibleMedicationName(name: string): boolean {
+  return (
+    name.length >= 2 &&
+    name.length <= MAX_NAME_LENGTH &&
+    NAME_PATTERN.test(name) &&
+    name.split(/\s+/).length <= MAX_NAME_WORDS &&
+    !/https?|www\./i.test(name)
+  );
+}
+
+/** Trims, drops empties and implausible names, and case-insensitively dedupes while keeping first-seen casing (at most MAX_MEDICATIONS). */
 export function normalizeMedicationNames(names: string[]): string[] {
   const seen = new Set<string>();
   const result: string[] = [];
   for (const raw of names) {
-    const trimmed = (raw ?? "").trim();
-    if (!trimmed) continue;
+    if (result.length >= MAX_MEDICATIONS) break;
+    const trimmed = (typeof raw === "string" ? raw : "").trim().replace(/\s+/g, " ");
+    if (!trimmed || !isPlausibleMedicationName(trimmed)) continue;
     const key = trimmed.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);

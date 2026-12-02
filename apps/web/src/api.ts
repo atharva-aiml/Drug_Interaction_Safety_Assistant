@@ -9,6 +9,7 @@ import type {
   RegisterRequest,
   RenameSessionResponse,
   RiskDetail,
+  SessionInfo,
 } from "@disa/shared-types";
 import { parseNdjsonChunk } from "./chat/ndjsonStream";
 
@@ -25,17 +26,67 @@ class ApiError extends Error {
   }
 }
 
+/**
+ * Auth model: the API sets the session as an HttpOnly cookie, which page
+ * scripts can't read, so the token is never stored by this app. Requests go
+ * out with credentials so the browser attaches that cookie (see apiFetch).
+ *
+ * `token` arguments are only non-empty in fallback mode — when the browser
+ * refused the cookie (an old browser without partitioned-cookie support, or
+ * an API deployed without CORS_ORIGINS). Then App.tsx keeps the token in
+ * memory only (gone on reload) and it's sent as a bearer header.
+ *
+ * `X-DISA-Client` is the API's CSRF check for cookie-authenticated writes: a
+ * page on another site can't add a custom header without passing CORS.
+ */
+function authHeaders(token?: string): Record<string, string> {
+  return { "X-DISA-Client": "web", ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+}
+
+let onUnauthorized: (() => void) | undefined;
+
+/** App.tsx registers this to drop back to the login screen when the session ends (logout elsewhere, expiry, role revoked). */
+export function setUnauthorizedHandler(handler: (() => void) | undefined) {
+  onUnauthorized = handler;
+}
+
+function notifyIfUnauthorized(status: number, path: string) {
+  if (status === 401 && !path.startsWith("/auth/")) onUnauthorized?.();
+}
+
+/**
+ * "include" until the API turns out not to allow credentialed CORS (deployed
+ * without CORS_ORIGINS): browsers then reject EVERY credentialed request,
+ * failing with a TypeError at the preflight. Every request here carries the
+ * custom X-DISA-Client header, so it is always preflighted — the rejected
+ * attempt never reached the route — and it's safe to retry once without
+ * credentials and stay in bearer-token mode from then on.
+ */
+let credentialsMode: RequestCredentials = "include";
+
+async function apiFetch(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, { ...init, credentials: credentialsMode });
+  } catch (err) {
+    const aborted = init.signal?.aborted || (err instanceof DOMException && err.name === "AbortError");
+    if (aborted || credentialsMode === "omit" || !(err instanceof TypeError)) throw err;
+    credentialsMode = "omit";
+    return fetch(url, { ...init, credentials: credentialsMode });
+  }
+}
+
 async function request<T>(path: string, options: RequestInit = {}, token?: string): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
+  const res = await apiFetch(`${API_BASE}${path}`, {
     ...options,
     headers: {
       "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...authHeaders(token),
       ...options.headers,
     },
   });
-  const body = await res.json();
+  const body = await res.json().catch(() => undefined);
   if (!res.ok) {
+    notifyIfUnauthorized(res.status, path);
     throw new ApiError(res.status, body?.error?.message ?? "Request failed", body?.error?.code);
   }
   return body as T;
@@ -53,6 +104,16 @@ export function login(input: LoginRequest) {
     method: "POST",
     body: JSON.stringify(input),
   });
+}
+
+/** Who's signed in, from the session cookie (or the fallback bearer token). Rejects with 401 when nobody is. */
+export function getSession(token?: string) {
+  return request<SessionInfo>("/auth/session", {}, token);
+}
+
+/** Ends the session on the server too, so the token stops working everywhere. */
+export function logout(token?: string) {
+  return request<{ loggedOut: boolean }>("/auth/logout", { method: "POST" }, token);
 }
 
 /**
@@ -105,13 +166,14 @@ export function pinChatSession(id: string, pinned: boolean, token: string) {
 export async function parsePrescription(file: File, token: string) {
   const formData = new FormData();
   formData.append("file", file);
-  const res = await fetch(`${API_BASE}/prescription/parse`, {
+  const res = await apiFetch(`${API_BASE}/prescription/parse`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${token}` },
+    headers: authHeaders(token),
     body: formData,
   });
-  const body = await res.json();
+  const body = await res.json().catch(() => undefined);
   if (!res.ok) {
+    notifyIfUnauthorized(res.status, "/prescription/parse");
     throw new ApiError(res.status, body?.error?.message ?? "Failed to parse the prescription.", body?.error?.code);
   }
   return body as { medications: string[]; message: string };
@@ -145,14 +207,15 @@ export function checkRisk(
  * upstream OpenAI call — see the API's route handlers).
  */
 async function streamChatEndpoint(path: string, token: string, body: unknown, signal: AbortSignal | undefined, handlers: ChatStreamHandlers): Promise<void> {
-  const res = await fetch(`${API_BASE}${path}`, {
+  const res = await apiFetch(`${API_BASE}${path}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    headers: { "Content-Type": "application/json", ...authHeaders(token) },
     body: body !== undefined ? JSON.stringify(body) : undefined,
     signal,
   });
 
   if (!res.ok) {
+    notifyIfUnauthorized(res.status, path);
     const errBody = await res.json().catch(() => undefined);
     throw new ApiError(res.status, errBody?.error?.message ?? "Request failed", errBody?.error?.code);
   }

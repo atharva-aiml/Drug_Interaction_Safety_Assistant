@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { asyncHandler } from "../../lib/asyncHandler.js";
-import { requireAuth } from "../auth/auth.middleware.js";
+import { requireAdmin, requireAuth } from "../auth/auth.middleware.js";
 import {
   createDrug,
   deleteDrug,
@@ -37,7 +37,7 @@ drugRouter.get("/deleted", asyncHandler(async (_req, res) => {
   res.status(200).json(await listDeletedDrugs());
 }));
 
-drugRouter.post("/", asyncHandler(async (req, res) => {
+drugRouter.post("/", requireAdmin, asyncHandler(async (req, res) => {
   const fields = parseDrugFields(req.body);
   if (!fields) {
     return res.status(400).json({
@@ -48,7 +48,7 @@ drugRouter.post("/", asyncHandler(async (req, res) => {
   res.status(201).json(drug);
 }));
 
-drugRouter.put("/:id", asyncHandler(async (req, res) => {
+drugRouter.put("/:id", requireAdmin, asyncHandler(async (req, res) => {
   const fields = parseDrugFields(req.body);
   if (!fields) {
     return res.status(400).json({
@@ -66,7 +66,7 @@ drugRouter.put("/:id", asyncHandler(async (req, res) => {
   }
 }));
 
-drugRouter.delete("/:id", asyncHandler(async (req, res) => {
+drugRouter.delete("/:id", requireAdmin, asyncHandler(async (req, res) => {
   try {
     const drug = await deleteDrug(req.params.id);
     res.status(200).json(drug);

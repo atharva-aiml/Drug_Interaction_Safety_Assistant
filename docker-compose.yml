@@ -2,9 +2,11 @@ services:
   neo4j:
     image: neo4j:5.24-community
     container_name: disa-neo4j
+    # Bound to localhost only: the dev password below must never be reachable
+    # from other machines on the same network (e.g. public Wi-Fi).
     ports:
-      - "7474:7474"
-      - "7687:7687"
+      - "127.0.0.1:7474:7474"
+      - "127.0.0.1:7687:7687"
     environment:
       - NEO4J_AUTH=neo4j/localdevpassword123
       - NEO4J_PLUGINS=[]

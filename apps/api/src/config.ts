@@ -28,9 +28,33 @@ function parseList(raw: string | undefined): string[] {
     .filter((s) => s.length > 0);
 }
 
+/**
+ * HS256 is only as strong as its secret: a short/guessable JWT_SECRET lets anyone
+ * forge tokens — including `role: "admin"` ones. Refuse to boot rather than run
+ * with one. (On Cloud Run a revision that fails to start never receives traffic,
+ * so this fails safe: the previous revision keeps serving.)
+ */
+function requiredSecret(name: string, minLength: number): string {
+  const value = required(name);
+  if (value.length < minLength) {
+    throw new Error(`${name} must be at least ${minLength} characters (got ${value.length}). Generate one with: node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`);
+  }
+  return value;
+}
+
+const isProduction = process.env.NODE_ENV === "production";
+
 export const config = {
+  isProduction,
   // Cloud Run injects PORT (8080); local dev defaults to 4000.
   port: Number(process.env.PORT ?? 4000),
+  // How many reverse-proxy hops sit in front of the app. Cloud Run (direct
+  // *.run.app ingress) is exactly 1: Google's front end appends the real client
+  // IP as the LAST X-Forwarded-For entry. Trusting more hops than really exist
+  // (or `true`, which trusts all of them) lets a client spoof its IP via its own
+  // X-Forwarded-For header and dodge the per-IP rate limits. Bump this only if
+  // another proxy (e.g. an external HTTPS load balancer) is added in front.
+  trustProxyHops: Number(process.env.TRUST_PROXY_HOPS ?? 1),
   // Browser origins allowed to call the API (e.g. the Vercel URL). Unset/empty
   // allows any origin — fine for local dev, set it explicitly in production.
   corsOrigins: parseList(process.env.CORS_ORIGINS),
@@ -42,7 +66,7 @@ export const config = {
   neo4jUri: required("NEO4J_URI"),
   neo4jUser: required("NEO4J_USER"),
   neo4jPassword: required("NEO4J_PASSWORD"),
-  jwtSecret: required("JWT_SECRET"),
+  jwtSecret: requiredSecret("JWT_SECRET", 32),
   // Groq (OpenAI-compatible) free-tier keys. Multiple keys can be supplied
   // comma-separated so the adapter can rotate past a rate-limited key — the
   // free tier's per-key request/token limits are the main constraint here.
@@ -54,4 +78,19 @@ export const config = {
   // generation — default it to the smaller/faster gpt-oss-20b.
   openaiExtractionModel: process.env.GROQ_EXTRACTION_MODEL ?? "openai/gpt-oss-20b",
 };
+
+if (!Number.isInteger(config.trustProxyHops) || config.trustProxyHops < 0) {
+  throw new Error(`TRUST_PROXY_HOPS must be a non-negative integer (got "${process.env.TRUST_PROXY_HOPS}").`);
+}
+
+// Loud boot-time warnings for production misconfigurations that don't warrant
+// refusing to start (they'd break a currently-working deploy), but should be fixed.
+if (isProduction) {
+  if (config.corsOrigins.length === 0) {
+    console.warn("[security] CORS_ORIGINS is not set — the API accepts browser requests from ANY origin. Set it to your web app's URL (e.g. https://your-app.vercel.app).");
+  }
+  if (!/^(neo4j|bolt)\+(s|ssc):\/\//.test(config.neo4jUri)) {
+    console.warn("[security] NEO4J_URI does not use an encrypted scheme (neo4j+s:// or bolt+s://) — database traffic, including credentials, is unencrypted.");
+  }
+}
 

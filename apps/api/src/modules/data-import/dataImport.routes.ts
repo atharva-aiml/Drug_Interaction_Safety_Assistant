@@ -2,7 +2,7 @@ import { parse } from "csv-parse/sync";
 import { Router } from "express";
 import multer from "multer";
 import { asyncHandler } from "../../lib/asyncHandler.js";
-import { requireAuth } from "../auth/auth.middleware.js";
+import { requireAdmin, requireAuth } from "../auth/auth.middleware.js";
 import { allergyLinkRepository } from "../allergy-links/allergyLink.routes.js";
 import { Neo4jAllergenCatalog, Neo4jDrugCatalog as Neo4jDrugCatalogForAllergyLinks } from "../allergy-links/infrastructure/neo4jCatalogs.js";
 import { contraindicationRepository } from "../contraindications/contraindication.routes.js";
@@ -39,10 +39,15 @@ const contraindicationsDeps = {
   newId: () => uuid(),
 };
 
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
+// One .csv file per request; anything else is rejected before it's parsed.
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 5 },
+  fileFilter: (_req, file, cb) => cb(null, /\.csv$/i.test(file.originalname)),
+});
 
 export const dataImportRouter = Router();
-dataImportRouter.use(requireAuth);
+dataImportRouter.use(requireAuth, requireAdmin);
 
 dataImportRouter.post("/", upload.single("file"), asyncHandler(async (req, res) => {
   const entityType = req.body?.entityType;
@@ -52,7 +57,7 @@ dataImportRouter.post("/", upload.single("file"), asyncHandler(async (req, res) 
     });
   }
   if (!req.file) {
-    return res.status(400).json({ error: { code: "VALIDATION_ERROR", message: "A CSV file is required (field name: file)." } });
+    return res.status(400).json({ error: { code: "VALIDATION_ERROR", message: "A .csv file is required (field name: file)." } });
   }
 
   let rows: Record<string, string>[];

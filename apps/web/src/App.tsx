@@ -1,12 +1,21 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { AuthResponse } from "@disa/shared-types";
+import * as api from "./api";
 import { AuthForm } from "./components/AuthForm";
 import { ChatPage } from "./components/ChatPage";
 import { IconCheck } from "./components/icons";
 
-const TOKEN_KEY = "disa_token";
-const ROLE_KEY = "disa_role";
-const USERNAME_KEY = "disa_username";
+/**
+ * Who's signed in. `token` is empty in the normal case: the session lives in
+ * an HttpOnly cookie the browser sends by itself and page scripts can't read.
+ * It's only set (in memory, never in storage) when the browser refused that
+ * cookie, so the app still works there until the tab is reloaded.
+ */
+interface Session {
+  username: string;
+  role: AuthResponse["role"];
+  token: string;
+}
 
 const AUTH_FEATURES = [
   "Interaction, allergy and contraindication checks in one conversation",
@@ -24,31 +33,48 @@ const AUTH_FEATURES = [
  * the UI's reachability changes here.
  */
 export function App() {
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_KEY));
-  const [role, setRole] = useState<AuthResponse["role"] | null>(
-    () => localStorage.getItem(ROLE_KEY) as AuthResponse["role"] | null
-  );
-  const [username, setUsername] = useState<string | null>(() => localStorage.getItem(USERNAME_KEY));
+  const [session, setSession] = useState<Session | null>(null);
+  const [checking, setChecking] = useState(true);
 
-  function handleAuthenticated(newToken: string, newRole: AuthResponse["role"], newUsername: string) {
-    localStorage.setItem(TOKEN_KEY, newToken);
-    localStorage.setItem(ROLE_KEY, newRole);
-    localStorage.setItem(USERNAME_KEY, newUsername);
-    setToken(newToken);
-    setRole(newRole);
-    setUsername(newUsername);
+  // Restore an existing session from the cookie, and drop back to the login
+  // screen whenever the API says the session has ended.
+  useEffect(() => {
+    // Earlier versions kept the token in localStorage; remove any leftovers.
+    try {
+      for (const key of ["disa_token", "disa_role", "disa_username"]) localStorage.removeItem(key);
+    } catch {
+      // storage unavailable (private mode etc.) — nothing to clean up
+    }
+    api.setUnauthorizedHandler(() => setSession(null));
+    api
+      .getSession()
+      .then((info) => setSession({ username: info.username, role: info.role, token: "" }))
+      .catch(() => setSession(null))
+      .finally(() => setChecking(false));
+    return () => api.setUnauthorizedHandler(undefined);
+  }, []);
+
+  async function handleAuthenticated(response: AuthResponse) {
+    try {
+      // Did the browser keep the HttpOnly cookie? Then forget the body token.
+      const info = await api.getSession();
+      setSession({ username: info.username, role: info.role, token: "" });
+    } catch {
+      setSession({ username: response.username, role: response.role, token: response.token });
+    }
   }
 
-  function handleLogout() {
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(ROLE_KEY);
-    localStorage.removeItem(USERNAME_KEY);
-    setToken(null);
-    setRole(null);
-    setUsername(null);
+  async function handleLogout() {
+    const token = session?.token;
+    setSession(null);
+    await api.logout(token).catch(() => undefined);
   }
 
-  if (!token) {
+  if (checking) {
+    return <div className="auth-shell" aria-busy="true" />;
+  }
+
+  if (!session) {
     return (
       <div className="auth-shell">
         <div className="auth-panel-brand">
@@ -85,7 +111,7 @@ export function App() {
 
   return (
     <div className="app-shell">
-      <ChatPage token={token} username={username ?? ""} role={role ?? "standard"} onLogout={handleLogout} />
+      <ChatPage token={session.token} username={session.username} role={session.role} onLogout={handleLogout} />
     </div>
   );
 }

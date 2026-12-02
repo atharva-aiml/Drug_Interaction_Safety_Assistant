@@ -2,8 +2,19 @@ import { app } from "./app.js";
 import { config } from "./config.js";
 import { closeDriver } from "./db/neo4jClient.js";
 import { seedIfEmpty } from "./db/seed.js";
+import { ensureSchema } from "./db/schema.js";
 
 async function start() {
+  // Idempotent: backfills case-insensitive usernames and makes sure the
+  // auth-session / rate-limit constraints exist even if `pnpm db:migrate`
+  // hasn't been run against this database since they were added.
+  try {
+    const failures = await ensureSchema();
+    for (const failure of failures) console.error("[schema] constraint not applied:", failure);
+  } catch (err) {
+    console.error("Boot-time schema check failed (non-fatal):", err);
+  }
+
   if (config.autoSeed) {
     try {
       await seedIfEmpty();

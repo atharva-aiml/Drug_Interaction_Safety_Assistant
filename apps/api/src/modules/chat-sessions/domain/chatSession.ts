@@ -55,6 +55,25 @@ export function assertNonEmptyMessage(text: string): void {
   }
 }
 
+/**
+ * Every user message is sent to the LLM (extraction + answer composition), so
+ * an unbounded message is an unbounded cost/quota burn per request. Generous
+ * enough for a long pasted medication list.
+ */
+export const MAX_MESSAGE_LENGTH = 4000;
+
+export class MessageTooLongError extends Error {
+  constructor() {
+    super(`Message is too long (maximum ${MAX_MESSAGE_LENGTH} characters).`);
+  }
+}
+
+export function assertMessageWithinLimit(text: string): void {
+  if (text.length > MAX_MESSAGE_LENGTH) {
+    throw new MessageTooLongError();
+  }
+}
+
 /** Business rule (Build Plan V2.6): only a user message can be edited — an assistant reply is regenerated instead, never edited directly. */
 export function assertEditableMessage(message: { role: "user" | "assistant" }): void {
   if (message.role !== "user") {

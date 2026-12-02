@@ -497,6 +497,13 @@ async function runTurnInner(
     allergyLinks: deps.allergyLinks,
     contraindications: deps.contraindications,
     patientProfile: { getProfile: async (id: string) => (id === input.patientId ? { medicationIds, allergyIds, conditionIds } : undefined) },
+    // Never reached: this call always passes patientId, so checkRisks takes the
+    // stored-profile path and never resolves names. Fail loudly if that changes.
+    references: {
+      findDrugsByNames: async () => { throw new Error("assistant risk check must use patientId, not names"); },
+      findAllergensByNames: async () => { throw new Error("assistant risk check must use patientId, not names"); },
+      findDiseasesByNames: async () => { throw new Error("assistant risk check must use patientId, not names"); },
+    },
   };
   const risks = await checkRisks({ patientId: input.patientId }, riskCheckDeps);
 

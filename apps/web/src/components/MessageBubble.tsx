@@ -1,5 +1,5 @@
 import { useState } from "react";
-import ReactMarkdown from "react-markdown";
+import { SafeMarkdown } from "./SafeMarkdown";
 import type { ChatMessage } from "@disa/shared-types";
 import { sortBySeverityDesc } from "../risk/severityOrder";
 import { formatMessageTimestamp } from "../chat/formatTimestamp";
@@ -211,7 +211,7 @@ export function MessageBubble({ message, isLastAssistantMessage, onRegenerate, r
         <>
           {message.risks && message.risks.length > 0 && <RiskSummary risks={message.risks} />}
           <div className="chat-message-assistant-body chat-message-markdown">
-            <ReactMarkdown>{continuation}</ReactMarkdown>
+            <SafeMarkdown>{continuation}</SafeMarkdown>
           </div>
           {message.answerSource && <AnswerSourceTag source={message.answerSource} />}
         </>

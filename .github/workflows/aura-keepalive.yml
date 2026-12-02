@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 26
 
       - name: Install neo4j-driver
         run: npm install --no-save --no-audit --no-fund neo4j-driver@5

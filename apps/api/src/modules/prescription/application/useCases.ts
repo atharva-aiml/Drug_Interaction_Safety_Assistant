@@ -34,9 +34,9 @@ export async function parsePrescription(
   try {
     text = await deps.textExtractor.extractText(fileBuffer);
   } catch (err) {
-    throw new PrescriptionParsingError(
-      `Could not read the uploaded file as a PDF: ${err instanceof Error ? err.message : "unknown error"}`
-    );
+    // The parser's own message (pdf.js internals) is kept as `cause` for the
+    // server log only — never shown to the user.
+    throw new PrescriptionParsingError("We couldn't read this file as a PDF. Please upload a text-based (not scanned) PDF prescription.", { cause: err });
   }
 
   if (!text.trim()) {
@@ -47,9 +47,9 @@ export async function parsePrescription(
   try {
     extracted = await deps.medicationExtractor.extractMedications(text);
   } catch (err) {
-    throw new PrescriptionParsingError(
-      `Could not extract medications from the prescription: ${err instanceof Error ? err.message : "unknown error"}`
-    );
+    // The LLM provider's error (status codes, API-key rotation details) stays
+    // in `cause` for the server log only.
+    throw new PrescriptionParsingError("We couldn't read the medications from this prescription right now. Please try again in a moment.", { cause: err });
   }
 
   const medications = normalizeMedicationNames(extracted);

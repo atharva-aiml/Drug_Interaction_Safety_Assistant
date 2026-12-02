@@ -112,7 +112,7 @@ function buildRelationshipDeps(
   return {
     allergenImport,
     diseaseImport,
-    interactions: { interactions, catalog: { existingDrugIds: async (ids) => new Set(ids.filter((id) => knownDrugIds().has(id))) }, newId: () => `interaction-${nextId++}` },
+    interactions: { interactions, catalog: { existingDrugIds: async (ids) => new Set(ids.filter((id) => knownDrugIds().has(id))), findByNames: async (names) => { const wanted = new Set(names.map((n) => n.trim().toLowerCase())); return drugImport.created.filter((d) => wanted.has(d.name.toLowerCase())).map((d) => ({ id: d.id, name: d.name })); } }, newId: () => `interaction-${nextId++}` },
     allergyLinks: {
       allergyLinks,
       drugCatalog: { existingDrugIds: async (ids) => new Set(ids.filter((id) => knownDrugIds().has(id))) },
@@ -226,7 +226,10 @@ describe("processDrugImport use case", () => {
     expect(errors[0].reason).toContain("PII");
   });
 
-  it("marks the job 'failed' if the writer throws unexpectedly", async () => {
+  // A DB error on one drug row is recorded against that row and the import
+  // carries on (per-row resilience, so one bad row can't sink a bulk load) —
+  // the job still completes, with the failure visible in its errors.
+  it("records a per-row error (and still completes the job) if the writer throws", async () => {
     const importJobs = new InMemoryImportJobRepository();
     const emptyDrugImport = new InMemoryDrugImportRepository();
     const throwingDrugImport: DrugImportRepository = {
@@ -253,7 +256,10 @@ describe("processDrugImport use case", () => {
     });
 
     const finalJob = await importJobs.findById("job-1");
-    expect(finalJob?.status).toBe("failed");
+    expect(finalJob?.status).toBe("complete");
+    expect(finalJob?.acceptedCount).toBe(0);
+    const errors = finalJob?.errors as ImportRowError[];
+    expect(errors.some((e) => e.rowNumber === 1 && e.reason.includes("database unreachable"))).toBe(true);
   });
 
   it("creates an INTERACTS_WITH edge from an interactsWith column, resolving the target by name", async () => {

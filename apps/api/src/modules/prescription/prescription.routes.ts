@@ -1,7 +1,9 @@
 import express, { Router } from "express";
 import multer from "multer";
+import { v4 as uuid } from "uuid";
 import { asyncHandler } from "../../lib/asyncHandler.js";
 import { requireAuth } from "../auth/auth.middleware.js";
+import { llmLimiter } from "../../lib/rateLimits.js";
 import { NoMedicationsFoundError } from "./domain/prescriptionMessage.js";
 import { PrescriptionParsingError } from "./application/ports.js";
 import { parsePrescription } from "./application/useCases.js";
@@ -15,7 +17,7 @@ const medicationExtractor = new GroqMedicationExtractor();
 // size-limit precedent (dataImport.routes.ts) rather than a new upload convention.
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 8 * 1024 * 1024 },
+  limits: { fileSize: 8 * 1024 * 1024, files: 1, fields: 5 },
   fileFilter: (_req, file, cb) => {
     if (file.mimetype !== "application/pdf") {
       cb(new PrescriptionParsingError("Only PDF files are supported for prescription upload."));
@@ -27,6 +29,16 @@ const upload = multer({
 
 export const prescriptionRouter = Router();
 prescriptionRouter.use(requireAuth);
+
+/**
+ * The browser-supplied mimetype checked in fileFilter is just a client claim.
+ * A real PDF carries the "%PDF-" signature in its first 1024 bytes (the spec
+ * tolerates a little leading junk) — verify the bytes before handing anything
+ * to the PDF parser.
+ */
+function looksLikePdf(buffer: Buffer): boolean {
+  return buffer.subarray(0, 1024).includes("%PDF-");
+}
 
 /**
  * POST /prescription/parse
@@ -41,11 +53,18 @@ prescriptionRouter.use(requireAuth);
  */
 prescriptionRouter.post(
   "/parse",
+  llmLimiter,
   upload.single("file"),
   asyncHandler(async (req, res) => {
     if (!req.file) {
       return res.status(400).json({
         error: { code: "VALIDATION_ERROR", message: "A PDF file is required (field name: file)." },
+      });
+    }
+
+    if (!looksLikePdf(req.file.buffer)) {
+      return res.status(400).json({
+        error: { code: "PRESCRIPTION_PARSING_FAILED", message: "The uploaded file is not a valid PDF." },
       });
     }
 
@@ -57,7 +76,11 @@ prescriptionRouter.post(
         return res.status(422).json({ error: { code: "NO_MEDICATIONS_FOUND", message: err.message } });
       }
       if (err instanceof PrescriptionParsingError) {
-        return res.status(400).json({ error: { code: "PRESCRIPTION_PARSING_FAILED", message: err.message } });
+        // The message is always one of the fixed, user-facing sentences; the
+        // underlying parser/LLM error is logged here with a correlation id.
+        const correlationId = uuid();
+        console.error(`[${correlationId}] prescription parse failed:`, err.cause ?? err);
+        return res.status(400).json({ error: { code: "PRESCRIPTION_PARSING_FAILED", message: err.message, correlationId } });
       }
       throw err;
     }

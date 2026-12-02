@@ -3,13 +3,20 @@ import { AllergyLink, ContraindicationLink, DrugInteraction } from "@disa/shared
 import { AllergyLinkRepository } from "../../allergy-links/application/ports.js";
 import { ContraindicationRepository } from "../../contraindications/application/ports.js";
 import { InteractionRepository } from "../../interactions/application/ports.js";
-import { PatientNotFoundError, PatientProfile, PatientProfileLookupPort } from "./ports.js";
+import {
+  PatientNotFoundError,
+  PatientProfile,
+  PatientProfileLookupPort,
+  RiskReferenceCatalogPort,
+  RiskReferenceNotFoundError,
+} from "./ports.js";
 import { checkIncrementalRisks, checkRisks } from "./useCases.js";
 
 const WARFARIN = { id: "drug-1", name: "Warfarin" };
 const IBUPROFEN = { id: "drug-2", name: "Ibuprofen" };
 const PENICILLIN = { id: "allergen-1", name: "Penicillin" };
 const CKD = { id: "disease-1", name: "Chronic Kidney Disease" };
+const LATEX = { id: "allergen-2", name: "Latex" };
 
 class FakeInteractionRepository implements InteractionRepository {
   constructor(private interactions: DrugInteraction[] = []) {}
@@ -70,6 +77,30 @@ class FakePatientProfileLookup implements PatientProfileLookupPort {
   }
 }
 
+/** Name -> id lookup for the structured-form path (the form sends names, not ids). */
+class FakeReferenceCatalog implements RiskReferenceCatalogPort {
+  constructor(
+    private drugs = [WARFARIN, IBUPROFEN],
+    private allergens = [PENICILLIN, LATEX],
+    private diseases = [CKD]
+  ) {}
+  private match(catalog: Array<{ id: string; name: string }>, names: string[]) {
+    const wanted = new Set(names.map((n) => n.trim().toLowerCase()));
+    return catalog.filter((e) => wanted.has(e.name.toLowerCase()));
+  }
+  async findDrugsByNames(names: string[]) {
+    return this.match(this.drugs, names);
+  }
+  async findAllergensByNames(names: string[]) {
+    return this.match(this.allergens, names);
+  }
+  async findDiseasesByNames(names: string[]) {
+    return this.match(this.diseases, names);
+  }
+}
+
+const references = new FakeReferenceCatalog();
+
 describe("checkRisks use case", () => {
   it("combines all three risk types for a direct medications/allergies/conditions request", async () => {
     const interactions = new FakeInteractionRepository([
@@ -85,11 +116,11 @@ describe("checkRisks use case", () => {
 
     const risks = await checkRisks(
       {
-        medications: [WARFARIN.id, IBUPROFEN.id],
-        allergies: [PENICILLIN.id],
-        conditions: [CKD.id],
+        medications: [WARFARIN.name, IBUPROFEN.name],
+        allergies: [PENICILLIN.name],
+        conditions: [CKD.name],
       },
-      { interactions, allergyLinks, contraindications, patientProfile }
+      { interactions, allergyLinks, contraindications, patientProfile, references }
     );
 
     expect(risks).toHaveLength(3);
@@ -115,7 +146,7 @@ describe("checkRisks use case", () => {
       ])
     );
 
-    const risks = await checkRisks({ patientId: "patient-1" }, { interactions, allergyLinks, contraindications, patientProfile });
+    const risks = await checkRisks({ patientId: "patient-1" }, { interactions, allergyLinks, contraindications, patientProfile, references });
 
     expect(risks).toHaveLength(3);
   });
@@ -129,8 +160,8 @@ describe("checkRisks use case", () => {
     const patientProfile = new FakePatientProfileLookup();
 
     const risks = await checkRisks(
-      { medications: [WARFARIN.id, IBUPROFEN.id], allergies: ["allergen-unrelated"], conditions: [] },
-      { interactions, allergyLinks, contraindications, patientProfile }
+      { medications: [WARFARIN.name, IBUPROFEN.name], allergies: [LATEX.name], conditions: [] },
+      { interactions, allergyLinks, contraindications, patientProfile, references }
     );
 
     expect(risks).toHaveLength(1);
@@ -144,8 +175,22 @@ describe("checkRisks use case", () => {
     const patientProfile = new FakePatientProfileLookup();
 
     await expect(
-      checkRisks({ patientId: "missing" }, { interactions, allergyLinks, contraindications, patientProfile })
+      checkRisks({ patientId: "missing" }, { interactions, allergyLinks, contraindications, patientProfile, references })
     ).rejects.toBeInstanceOf(PatientNotFoundError);
+  });
+
+  it("throws RiskReferenceNotFoundError when a form-entered name isn't in the catalog", async () => {
+    const interactions = new FakeInteractionRepository();
+    const allergyLinks = new FakeAllergyLinkRepository();
+    const contraindications = new FakeContraindicationRepository();
+    const patientProfile = new FakePatientProfileLookup();
+
+    await expect(
+      checkRisks(
+        { medications: [WARFARIN.name, "Notarealdrug"], allergies: [], conditions: [] },
+        { interactions, allergyLinks, contraindications, patientProfile, references }
+      )
+    ).rejects.toBeInstanceOf(RiskReferenceNotFoundError);
   });
 
   it("returns an empty list for a patient with no medications at all", async () => {
@@ -156,7 +201,7 @@ describe("checkRisks use case", () => {
 
     const risks = await checkRisks(
       { medications: [], allergies: [], conditions: [] },
-      { interactions, allergyLinks, contraindications, patientProfile }
+      { interactions, allergyLinks, contraindications, patientProfile, references }
     );
     expect(risks).toEqual([]);
   });
@@ -178,6 +223,7 @@ describe("checkIncrementalRisks use case (REQ-016)", () => {
       allergyLinks,
       contraindications,
       patientProfile,
+      references,
     });
 
     expect(risks).toHaveLength(1);
@@ -202,6 +248,7 @@ describe("checkIncrementalRisks use case (REQ-016)", () => {
       allergyLinks,
       contraindications,
       patientProfile,
+      references,
     });
 
     // The pre-existing Warfarin/Ibuprofen risk must NOT reappear in an incremental result.
@@ -223,6 +270,7 @@ describe("checkIncrementalRisks use case (REQ-016)", () => {
       allergyLinks,
       contraindications,
       patientProfile,
+      references,
     });
 
     expect(risks).toHaveLength(1);
@@ -236,7 +284,7 @@ describe("checkIncrementalRisks use case (REQ-016)", () => {
     const patientProfile = new FakePatientProfileLookup();
 
     await expect(
-      checkIncrementalRisks("missing", IBUPROFEN.id, { interactions, allergyLinks, contraindications, patientProfile })
+      checkIncrementalRisks("missing", IBUPROFEN.id, { interactions, allergyLinks, contraindications, patientProfile, references })
     ).rejects.toBeInstanceOf(PatientNotFoundError);
   });
 });

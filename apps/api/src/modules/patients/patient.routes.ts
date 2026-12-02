@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { v4 as uuid } from "uuid";
 import { asyncHandler } from "../../lib/asyncHandler.js";
-import { requireAuth } from "../auth/auth.middleware.js";
+import { requireAdmin, requireAuth } from "../auth/auth.middleware.js";
 import { AlreadyDeletedError, ProfileValidationError } from "./domain/patientProfile.js";
 import { PatientNotFoundError } from "./application/ports.js";
 import {
@@ -24,7 +24,7 @@ const deps: UseCaseDeps = {
 };
 
 export const patientRouter = Router();
-patientRouter.use(requireAuth);
+patientRouter.use(requireAuth, requireAdmin);
 
 patientRouter.get("/", asyncHandler(async (_req, res) => {
   res.status(200).json(await listPatients(deps));

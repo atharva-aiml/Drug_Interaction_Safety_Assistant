@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { v4 as uuid } from "uuid";
 import { asyncHandler } from "../../lib/asyncHandler.js";
-import { requireAuth } from "../auth/auth.middleware.js";
+import { requireAdmin, requireAuth } from "../auth/auth.middleware.js";
 import { AllergyLinkValidationError } from "./domain/allergyLink.js";
 import { AllergenNotFoundError, DrugNotFoundError } from "./application/ports.js";
 import { createAllergyLink } from "./application/useCases.js";
@@ -13,7 +13,7 @@ const drugCatalog = new Neo4jDrugCatalog();
 const allergenCatalog = new Neo4jAllergenCatalog();
 
 export const allergyLinkRouter = Router();
-allergyLinkRouter.use(requireAuth);
+allergyLinkRouter.use(requireAuth, requireAdmin);
 
 allergyLinkRouter.post("/", asyncHandler(async (req, res) => {
   const { drugId, allergenId, severity } = req.body ?? {};

@@ -5,7 +5,7 @@ import { ApiError } from "../api";
 import { IconAlert } from "./icons";
 
 interface Props {
-  onAuthenticated: (token: string, role: AuthResponse["role"], username: string) => void;
+  onAuthenticated: (response: AuthResponse) => void | Promise<void>;
 }
 
 export function AuthForm({ onAuthenticated }: Props) {
@@ -27,8 +27,7 @@ export function AuthForm({ onAuthenticated }: Props) {
         setMode("login");
         setNotice("Account created — log in below.");
       } else {
-        const { token, role } = await api.login({ username, password });
-        onAuthenticated(token, role, username);
+        await onAuthenticated(await api.login({ username, password }));
       }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Something went wrong.");

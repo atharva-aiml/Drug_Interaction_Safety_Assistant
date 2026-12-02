@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { asyncHandler } from "../../lib/asyncHandler.js";
-import { requireAuth } from "../auth/auth.middleware.js";
+import { requireAdmin, requireAuth } from "../auth/auth.middleware.js";
 import { QueryLogEntryNotFoundError } from "./application/ports.js";
 import { getQueryLogEntry, listQueryLog, recordQuery } from "./application/useCases.js";
 import { Neo4jQueryLogRepository } from "./infrastructure/neo4jQueryLogRepository.js";
@@ -9,7 +9,7 @@ export const queryLogRepository = new Neo4jQueryLogRepository();
 export { recordQuery };
 
 export const queryLogRouter = Router();
-queryLogRouter.use(requireAuth);
+queryLogRouter.use(requireAuth, requireAdmin);
 
 queryLogRouter.get("/", asyncHandler(async (_req, res) => {
   const entries = await listQueryLog({ queryLog: queryLogRepository });

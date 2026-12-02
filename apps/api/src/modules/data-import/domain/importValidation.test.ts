@@ -97,23 +97,24 @@ describe("validateDrugRow", () => {
     ]);
   });
 
-  it("rejects the row when a relationship entry has an invalid severity", () => {
+  // A malformed relationship column no longer rejects the drug itself — the
+  // drug node is still imported, with that column's relationships dropped.
+  it("keeps the drug but drops a relationship column with an invalid severity", () => {
     const result = validateDrugRow({
       name: "Warfarin", genericName: "warfarin sodium", drugClass: "anticoagulant", dosageForm: "tablet",
       interactsWith: "Aspirin:extreme",
     });
-    expect(result.accepted).toBe(false);
-    expect(result.reason).toContain("interactsWith");
-    expect(result.reason).toContain("severity");
+    expect(result.accepted).toBe(true);
+    expect(result.relationships?.interactsWith).toEqual([]);
   });
 
-  it("rejects the row when a relationship entry is malformed (no colon)", () => {
+  it("keeps the drug but drops a malformed relationship column (no colon)", () => {
     const result = validateDrugRow({
       name: "Warfarin", genericName: "warfarin sodium", drugClass: "anticoagulant", dosageForm: "tablet",
       containsAllergen: "Penicillin",
     });
-    expect(result.accepted).toBe(false);
-    expect(result.reason).toContain("containsAllergen");
+    expect(result.accepted).toBe(true);
+    expect(result.relationships?.containsAllergen).toEqual([]);
   });
 
   it("attaches matching risks/tips onto interactsWith entries, by drug name", () => {
@@ -140,14 +141,15 @@ describe("validateDrugRow", () => {
     expect(result.relationships?.interactsWith).toEqual([{ name: "Aspirin", severity: "severe" }]);
   });
 
-  it("rejects the row when the risks column is malformed", () => {
+  it("keeps the drug and its interactions but ignores a malformed risks column", () => {
     const result = validateDrugRow({
       name: "Warfarin", genericName: "warfarin sodium", drugClass: "anticoagulant", dosageForm: "tablet",
       interactsWith: "Aspirin:severe",
       risks: "Aspirin",
     });
-    expect(result.accepted).toBe(false);
-    expect(result.reason).toContain("risks");
+    expect(result.accepted).toBe(true);
+    expect(result.relationships?.interactsWith).toHaveLength(1);
+    expect(result.relationships?.interactsWith[0].risk).toBeUndefined();
   });
 });
 

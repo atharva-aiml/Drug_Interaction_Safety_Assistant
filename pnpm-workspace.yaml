@@ -2,8 +2,6 @@ packages:
   - "apps/*"
   - "packages/*"
 allowBuilds:
-  '@google/genai': true
   bcrypt: true
   core-js: true
   esbuild: true
-  protobufjs: true

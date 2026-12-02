@@ -3,7 +3,7 @@ import { ChatMessage, Patient, PatientProfileFields, PatientSummary } from "@dis
 import { PatientRepository, ReferenceCatalogPort } from "../../patients/application/ports.js";
 import { PendingClarification } from "../../assistant/domain/clarificationGuidance.js";
 import { ChatSessionDeps, createSession, editMessage, getSession, postMessage, regenerateLastMessage, renameSession, setSessionPinned, switchMessageBranch } from "./useCases.js";
-import { MessageNotFoundError, NotEditableMessageError, NothingToRegenerateError } from "../domain/chatSession.js";
+import { MAX_MESSAGE_LENGTH, MessageNotFoundError, MessageTooLongError, NotEditableMessageError, NothingToRegenerateError } from "../domain/chatSession.js";
 import { ChatSessionRecord, ChatSessionRepository, HistorySummarizer, TitleGenerator, TurnAnswerer, TurnResult } from "./ports.js";
 
 class FakePatientRepository implements PatientRepository {
@@ -719,5 +719,27 @@ describe("switchMessageBranch (Build Plan V2.6)", () => {
 
     expect(switched.messages.map((m) => m.id)).toEqual(fetched.messages.map((m) => m.id));
     expect(switched.hasMoreMessages).toBe(fetched.hasMoreMessages);
+  });
+});
+
+describe("message length limit", () => {
+  it("rejects an over-long new message before it ever reaches the answerer (no LLM call)", async () => {
+    const answerer = new FakeTurnAnswerer({ text: "ok" });
+    const deps = buildDeps({ turnAnswerer: answerer });
+    const session = await createSession("user-1", deps);
+
+    await expect(postMessage(session.id, "user-1", "a".repeat(MAX_MESSAGE_LENGTH + 1), deps)).rejects.toThrow(MessageTooLongError);
+    expect(answerer.lastInput).toBeUndefined();
+  });
+
+  it("rejects an over-long edit the same way", async () => {
+    const answerer = new FakeTurnAnswerer({ text: "ok" });
+    const deps = buildDeps({ turnAnswerer: answerer });
+    const session = await createSession("user-1", deps);
+    const { userMessage } = await postMessage(session.id, "user-1", "hello", deps);
+    answerer.lastInput = undefined;
+
+    await expect(editMessage(session.id, "user-1", userMessage.id, "a".repeat(MAX_MESSAGE_LENGTH + 1), deps)).rejects.toThrow(MessageTooLongError);
+    expect(answerer.lastInput).toBeUndefined();
   });
 });

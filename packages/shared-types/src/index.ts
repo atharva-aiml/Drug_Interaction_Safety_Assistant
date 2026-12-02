@@ -25,8 +25,20 @@ export interface LoginRequest {
 }
 
 export interface AuthResponse {
+  /**
+   * Also set as an HttpOnly cookie. The web app only holds this in memory
+   * (never storage), and only when the browser refused the cookie.
+   */
   token: string;
   expiresAt: string;
+  role: "standard" | "admin";
+  /** The account's username as registered (display spelling). */
+  username: string;
+}
+
+/** `GET /auth/session` — the signed-in user, restored from the session cookie. */
+export interface SessionInfo {
+  username: string;
   role: "standard" | "admin";
 }
 

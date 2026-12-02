@@ -3,6 +3,7 @@ import { v4 as uuid } from "uuid";
 import { ChatStreamEvent } from "@disa/shared-types";
 import { asyncHandler } from "../../lib/asyncHandler.js";
 import { requireAuth } from "../auth/auth.middleware.js";
+import { llmLimiter } from "../../lib/rateLimits.js";
 import { allergyLinkRepository } from "../allergy-links/allergyLink.routes.js";
 import { contraindicationRepository } from "../contraindications/contraindication.routes.js";
 import { interactionRepository } from "../interactions/interaction.routes.js";
@@ -13,7 +14,7 @@ import { queryLogRepository } from "../query-log/queryLog.routes.js";
 import { Neo4jAssistantCatalog } from "../assistant/infrastructure/neo4jAssistantCatalog.js";
 import { OpenAiLlmAdapter } from "../assistant/infrastructure/openAiLlmAdapter.js";
 import { RunTurnDeps } from "../assistant/application/useCases.js";
-import { EmptyMessageError, ForbiddenSessionAccessError, MessageNotFoundError, NotEditableMessageError, NothingToRegenerateError } from "./domain/chatSession.js";
+import { EmptyMessageError, ForbiddenSessionAccessError, MessageNotFoundError, MessageTooLongError, NotEditableMessageError, NothingToRegenerateError } from "./domain/chatSession.js";
 import { ChatSessionNotFoundError } from "./domain/chatSession.js";
 import {
   ChatSessionDeps,
@@ -64,6 +65,8 @@ const deps: ChatSessionDeps = {
 export const chatSessionRouter = Router();
 chatSessionRouter.use(requireAuth);
 
+const MAX_PAGE_SIZE = 200;
+
 function userId(req: { user?: { sub: string } }): string {
   return req.user!.sub;
 }
@@ -80,13 +83,13 @@ function writeEvent(res: Response, event: ChatStreamEvent): void {
   res.write(`${JSON.stringify(event)}\n`);
 }
 
+/**
+ * Someone else's session and a session that doesn't exist get the exact same
+ * 404 body, so the response never confirms that a given session id exists.
+ */
 function handleOwnershipErrors(err: unknown, res: import("express").Response): boolean {
-  if (err instanceof ChatSessionNotFoundError) {
-    res.status(404).json({ error: { code: "CHAT_SESSION_NOT_FOUND", message: err.message } });
-    return true;
-  }
-  if (err instanceof ForbiddenSessionAccessError) {
-    res.status(403).json({ error: { code: "FORBIDDEN", message: err.message } });
+  if (err instanceof ChatSessionNotFoundError || err instanceof ForbiddenSessionAccessError) {
+    res.status(404).json({ error: { code: "CHAT_SESSION_NOT_FOUND", message: "Chat session not found." } });
     return true;
   }
   return false;
@@ -107,7 +110,8 @@ chatSessionRouter.get("/:id", asyncHandler(async (req, res) => {
   try {
     const before = typeof req.query.before === "string" ? req.query.before : undefined;
     const limitParam = typeof req.query.limit === "string" ? Number(req.query.limit) : undefined;
-    const limit = limitParam !== undefined && Number.isFinite(limitParam) && limitParam > 0 ? limitParam : undefined;
+    // Capped so one request can't pull an entire long conversation (and its risk payloads) in one go.
+    const limit = limitParam !== undefined && Number.isFinite(limitParam) && limitParam > 0 ? Math.min(Math.floor(limitParam), MAX_PAGE_SIZE) : undefined;
     const session = await getSession(req.params.id, userId(req), deps, { before, limit });
     res.status(200).json({
       id: session.id,
@@ -153,7 +157,7 @@ chatSessionRouter.patch("/:id/pin", asyncHandler(async (req, res) => {
  * JSON reply. See the `res.on("close")` wiring below for why the abort
  * signal is keyed off the RESPONSE closing early, not the request.
  */
-chatSessionRouter.post("/:id/messages", asyncHandler(async (req, res) => {
+chatSessionRouter.post("/:id/messages", llmLimiter, asyncHandler(async (req, res) => {
   const text = typeof req.body?.text === "string" ? req.body.text : "";
   const controller = new AbortController();
   // `req`'s own "close" fires as soon as Express finishes reading the request
@@ -195,6 +199,9 @@ chatSessionRouter.post("/:id/messages", asyncHandler(async (req, res) => {
       if (err instanceof EmptyMessageError) {
         return res.status(400).json({ error: { code: "VALIDATION_ERROR", message: err.message } });
       }
+      if (err instanceof MessageTooLongError) {
+        return res.status(400).json({ error: { code: "MESSAGE_TOO_LONG", message: err.message } });
+      }
       throw err;
     }
     writeEvent(res, { type: "error", message: "Something went wrong while generating a response." });
@@ -202,7 +209,7 @@ chatSessionRouter.post("/:id/messages", asyncHandler(async (req, res) => {
   }
 }));
 
-chatSessionRouter.post("/:id/regenerate", asyncHandler(async (req, res) => {
+chatSessionRouter.post("/:id/regenerate", llmLimiter, asyncHandler(async (req, res) => {
   const controller = new AbortController();
   // `req`'s own "close" fires as soon as Express finishes reading the request
   // body (before the handler even runs, since `express.json()` already
@@ -252,7 +259,7 @@ chatSessionRouter.post("/:id/regenerate", asyncHandler(async (req, res) => {
  * compose pipeline for a brand-new message, just one that starts a fresh
  * branch instead of appending to the end.
  */
-chatSessionRouter.post("/:id/messages/:messageId/edit", asyncHandler(async (req, res) => {
+chatSessionRouter.post("/:id/messages/:messageId/edit", llmLimiter, asyncHandler(async (req, res) => {
   const text = typeof req.body?.text === "string" ? req.body.text : "";
   const controller = new AbortController();
   res.on("close", () => {
@@ -287,6 +294,9 @@ chatSessionRouter.post("/:id/messages/:messageId/edit", asyncHandler(async (req,
       if (handleOwnershipErrors(err, res)) return;
       if (err instanceof EmptyMessageError) {
         return res.status(400).json({ error: { code: "VALIDATION_ERROR", message: err.message } });
+      }
+      if (err instanceof MessageTooLongError) {
+        return res.status(400).json({ error: { code: "MESSAGE_TOO_LONG", message: err.message } });
       }
       if (err instanceof MessageNotFoundError) {
         return res.status(404).json({ error: { code: "MESSAGE_NOT_FOUND", message: err.message } });

@@ -3,6 +3,7 @@ import { PatientRepository, ReferenceCatalogPort } from "../../patients/applicat
 import { createPatient } from "../../patients/application/useCases.js";
 import {
   assertEditableMessage,
+  assertMessageWithinLimit,
   assertNonEmptyMessage,
   assertOwnedBy,
   buildActivePath,
@@ -248,6 +249,7 @@ export async function postMessage(
   hooks: StreamHooks & { onUserMessage?: (message: ChatMessage) => void } = {}
 ): Promise<{ userMessage: ChatMessage; assistantMessage: ChatMessage }> {
   assertNonEmptyMessage(text);
+  assertMessageWithinLimit(text);
   const session = await getOwnedSession(sessionId, userId, deps);
 
   const { activePath } = await getActivePath(session, deps);
@@ -371,6 +373,7 @@ export async function editMessage(
   hooks: StreamHooks & { onUserMessage?: (message: ChatMessage) => void } = {}
 ): Promise<{ userMessage: ChatMessage; assistantMessage: ChatMessage }> {
   assertNonEmptyMessage(newText);
+  assertMessageWithinLimit(newText);
   const session = await getOwnedSession(sessionId, userId, deps);
   const { activePath } = await getActivePath(session, deps);
 

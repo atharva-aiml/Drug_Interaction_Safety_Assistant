@@ -65,4 +65,18 @@ describe("parsePrescription", () => {
       })
     ).rejects.toBeInstanceOf(PrescriptionParsingError);
   });
+
+  it("never puts the parser's or LLM provider's own error text in the user-facing message", async () => {
+    const failures = [
+      { textExtractor: new FakeTextExtractor("", true), medicationExtractor: new FakeMedicationExtractor([]) },
+      { textExtractor: new FakeTextExtractor("Rx: Aspirin"), medicationExtractor: new FakeMedicationExtractor([], true) },
+    ];
+    for (const deps of failures) {
+      const err = await parsePrescription(Buffer.from("x"), deps).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(PrescriptionParsingError);
+      const { message, cause } = err as PrescriptionParsingError;
+      expect(message).not.toMatch(/corrupt PDF|LLM unavailable|Groq|key #/i);
+      expect(cause).toBeInstanceOf(Error); // kept for the server log
+    }
+  });
 });

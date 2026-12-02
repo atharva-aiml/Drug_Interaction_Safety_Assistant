@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildActivePath, findRegenerationTarget, NothingToRegenerateError, planHistoryWindow, withSiblingMetadata } from "./chatSession.js";
+import { assertMessageWithinLimit, buildActivePath, findRegenerationTarget, MAX_MESSAGE_LENGTH, MessageTooLongError, NothingToRegenerateError, planHistoryWindow, withSiblingMetadata } from "./chatSession.js";
 
 interface Msg {
   id: string;
@@ -189,5 +189,15 @@ describe("withSiblingMetadata (Build Plan V2.6)", () => {
     expect(u2Decorated.editIndex).toBe(1);
     expect(u2Decorated.editCount).toBe(2);
     expect(u2Decorated.siblingIds).toEqual(["u2", "u2b"]);
+  });
+});
+
+describe("assertMessageWithinLimit", () => {
+  it("accepts a message exactly at the limit", () => {
+    expect(() => assertMessageWithinLimit("a".repeat(MAX_MESSAGE_LENGTH))).not.toThrow();
+  });
+
+  it("rejects a message one character over the limit", () => {
+    expect(() => assertMessageWithinLimit("a".repeat(MAX_MESSAGE_LENGTH + 1))).toThrow(MessageTooLongError);
   });
 });
