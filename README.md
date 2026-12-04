@@ -1,525 +1,413 @@
-# DISA — Drug Interaction Safety Assistant
+# Legal AI Assistant
 
-**A graph-powered, explainable medication-safety assistant.** DISA models drugs, allergens, conditions and patient medication profiles as a Neo4j graph, detects drug–drug interactions, allergy conflicts and contraindications through real graph traversals, and explains every flagged risk as the exact path that produced it. A conversational interface (typed, dictated, form-based or uploaded as a prescription PDF) sits on top. An LLM writes the answers, but it only ever receives facts the graph has already verified.
+**A case-management workspace for small law firms, with an AI assistant that answers questions about a matter's own documents and cites every claim.**
 
-![TypeScript](https://img.shields.io/badge/TypeScript-5.5-3178C6?logo=typescript&logoColor=white)
-![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
-![Node.js](https://img.shields.io/badge/Node.js-26_LTS-339933?logo=node.js&logoColor=white)
-![Express](https://img.shields.io/badge/Express-4-000000?logo=express&logoColor=white)
-![Neo4j](https://img.shields.io/badge/Neo4j-5.24-4581C3?logo=neo4j&logoColor=white)
-![Vite](https://img.shields.io/badge/Vite-6-646CFF?logo=vite&logoColor=white)
-![Vitest](https://img.shields.io/badge/tested_with-Vitest-6E9F18?logo=vitest&logoColor=white)
-![pnpm](https://img.shields.io/badge/pnpm-9-F69220?logo=pnpm&logoColor=white)
+![Next.js](https://img.shields.io/badge/Next.js-15-000000?logo=nextdotjs&logoColor=white)
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.141-009688?logo=fastapi&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20%2B%20pgvector-4169E1?logo=postgresql&logoColor=white)
+![Gemini](https://img.shields.io/badge/LLM-Google%20Gemini-8E75B2?logo=googlegemini&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-pytest%20%7C%20Playwright-0A9EDC)
+
+You upload the files for a case, and the assistant answers from those documents only. Each answer has clickable citations to the exact file, page and section heading. If the documents don't cover the question, it says so. If the question asks for a legal judgment, it declines.
+
+The grounding rules are enforced in code, not left to a prompt:
+
+- a SQL filter keeps every query inside one firm and one matter;
+- when nothing clears the relevance threshold, the model is never called;
+- after generation, every citation is checked against the passages that were actually retrieved.
 
 > [!IMPORTANT]
-> **DISA is a demonstration and decision-support project, not a medical device.** It does not diagnose, prescribe, or replace professional medical judgment. Results depend entirely on the completeness of the underlying dataset, which is synthetic or publicly derived. Never enter real patient-identifiable information.
+> This is a portfolio project. It is a working, tested, end-to-end build, but it is **not** a production legal system and does **not** provide legal advice. See [Known limitations](#known-limitations).
+
+<p align="center">
+  <img src="diagrams/01_high_level_architecture.png" alt="High-level architecture of the Legal AI Assistant" width="880">
+</p>
 
 ---
 
-## Table of Contents
+## Table of contents
 
-- [Why a Graph?](#why-a-graph)
 - [Features](#features)
-- [How It Works](#how-it-works)
+- [How it differs from "chat with a PDF"](#how-it-differs-from-chat-with-a-pdf)
 - [Architecture](#architecture)
-- [Tech Stack](#tech-stack)
-- [Graph Data Model](#graph-data-model)
-- [Getting Started](#getting-started)
-- [Configuration](#configuration)
-- [Available Scripts](#available-scripts)
-- [API Overview](#api-overview)
+- [The RAG pipeline](#the-rag-pipeline)
 - [Security](#security)
+- [Technology stack](#technology-stack)
+- [Repository structure](#repository-structure)
+- [Getting started](#getting-started)
+- [Configuration](#configuration)
 - [Testing](#testing)
 - [Deployment](#deployment)
-- [Project Structure](#project-structure)
+- [Project status and roadmap](#project-status-and-roadmap)
+- [Known limitations](#known-limitations)
 - [Documentation](#documentation)
-- [Roadmap](#roadmap)
-- [Contributing](#contributing)
-- [License](#license)
-
----
-
-## Why a Graph?
-
-A question like *"Is any drug this patient takes dangerous, given their other medications, allergies and conditions, and why?"* takes several joins across separate tables in a relational system, and the reasoning behind a flagged risk is hard to reconstruct afterwards.
-
-In DISA, patients, drugs, allergens and diseases are **nodes**, and their clinical relationships are **edges** that carry a severity. Multi-hop risk detection is a native traversal, and each result comes with the path that produced it:
-
-```
-(Patient)-[:TAKES]->(Warfarin)-[:INTERACTS_WITH {severity: "severe"}]-(Aspirin)<-[:TAKES]-(Patient)
-```
-
-That path is what the risk graph view draws and what the natural-language explanation is generated from.
+- [License and disclaimer](#license-and-disclaimer)
 
 ---
 
 ## Features
 
-### Risk detection
-- **Drug–drug interactions** across a patient's whole regimen, not just a newly added drug.
-- **Drug–allergy conflicts** through the allergens each drug contains (`CONTAINS_ALLERGEN`).
-- **Drug–disease contraindications** against the patient's conditions (`CONTRAINDICATED_FOR`).
-- **Four-level severity** on every risk (`minor` · `moderate` · `severe` · `contraindicated`), enforced at the schema level and sorted most severe first.
-- **Incremental recheck logic:** a use case can check a newly added drug only against the existing set, without a full pairwise re-scan.
+The data model is **Firm → Clients → Matters → Documents / Deadlines**. A Matter is the unit of work: documents, chat history and deadlines all belong to one.
 
-### Explainability
-- **Every risk has a traversal path.** The explanation service builds the path from the graph and generates text from it only. A grounding check (`assertGroundedInPath`) proves that the explanation asserts nothing the path doesn't contain.
-- **Interactive risk graph** (Cytoscape.js) for any flagged risk, showing the patient and the drugs, allergens and conditions involved.
-- **Exportable report:** risk results can be downloaded as a natural-language PDF report, which is checked against the original risk data before it is written.
+| Area | What it does |
+|---|---|
+| **Clients and Matters** | Firm-scoped create, read, update and delete, with master–detail views, sorting and a dashboard of active and recent matters. |
+| **Document ingestion** | Upload PDF, DOCX and image files. Text, headings, tables and embedded diagrams are extracted. Status is always visible: `uploading → processing → ready` or `failed`. |
+| **AI chat per Matter** | Grounded answers with inline citations to file, page and section. You can edit a message to branch the conversation, regenerate an answer, pin answers, dictate questions by voice and have answers read aloud (browser speech APIs). |
+| **Deadlines and notifications** | Deadlines per Matter with lead-time reminders, produced by an hourly scan that never sends the same reminder twice. A Matter can't be closed while it has open deadlines, and the error names them. |
+| **Draft generation** | Built-in templates are filled with a Matter's and Client's data. The result is saved as a new Document, which the assistant can then answer questions about. |
+| **Search** | Postgres full-text search across Clients and Matters. |
+| **Accounts** | Self-hosted authentication (no third-party provider), firm profile, account settings and password change. |
 
-### Conversational assistant
-- **Four input modes that share one pipeline:**
-  1. Free-text chat
-  2. Voice dictation (Web Speech API, sends automatically after a 3-second pause)
-  3. A structured medications / allergies / conditions form
-  4. **Prescription PDF upload.** Text is extracted with `pdfjs-dist`, an LLM pulls out the medication names, and the result is fed into the same chat pipeline.
-- **Grounded answers.** An LLM (Groq, OpenAI-compatible) composes the reply, but it only receives the risk facts returned by the real Cypher risk check. Each answer is tagged *"Checked against your data"* or *"General information"*.
-- **Intake gate.** Before drawing any conclusion, the assistant collects medications, allergies and conditions, and re-asks only for the categories still missing.
-- **Safe entity resolution.** Only exact catalog matches resolve automatically. Fuzzy or ambiguous names trigger a confirmation or a choice between candidates, never a silent guess.
-- **Built-in safety:**
-  - Emergency-symptom escalation is checked deterministically before any LLM call.
-  - A medical disclaimer stays visible on every chat screen.
-  - Notices appear when a user mentions dosages or medications for someone else.
-- **Chat features:** streaming responses with a stop button, message regeneration and editing, conversation memory with automatic history summarization, LLM-generated session titles, session pin/rename/search/delete, and paginated history.
-- **Safe rendering.** Markdown is rendered without raw HTML or images, and links are shown as plain text.
+## How it differs from "chat with a PDF"
 
-### Data and administration
-- **Bulk CSV import** of drugs and their interaction, allergen and contraindication edges, run as an asynchronous job with progress you can poll. Every row is scanned for PII before validation, and each rejected row comes with a specific reason.
-- **Query log** that records every risk check along with a severity summary, which is recomputed from the stored results rather than trusted as written.
-- **Automatic seeding** of a synthetic demo catalog on first boot, for local development.
-
----
-
-## How It Works
-
-```mermaid
-sequenceDiagram
-    autonumber
-    actor U as User
-    participant W as Web (React)
-    participant C as Chat Session Service
-    participant A as Assistant Orchestrator
-    participant L as LLM (Groq)
-    participant R as Risk Query Engine
-    participant E as Explanation Service
-    participant G as Neo4j
-
-    U->>W: "I take warfarin and aspirin"
-    W->>C: POST /chat-sessions/:id/messages
-    C->>A: runTurn(text, history, profile)
-    A->>A: Emergency check (deterministic)
-    A->>L: Extract entities (untrusted input)
-    A->>G: Resolve names against catalog
-    A->>R: checkRisks(patientId)
-    R->>G: Cypher traversals
-    A->>E: Build path + explanation
-    E->>G: Read entity / edge detail
-    A->>L: Compose answer from grounded facts only
-    A-->>C: Answer + risks + Cypher used
-    C->>G: Persist messages
-    C-->>W: Streamed NDJSON response
-```
-
-The LLM is used for two narrow jobs: extracting entity names from text and writing prose. It never queries the graph, and it never decides which risks exist.
-
----
+| A basic "chat with a PDF" | This project |
+|---|---|
+| One flat block of text, cut into fixed-size chunks | **Structure-aware ingestion.** Heading hierarchy is preserved. Tables are extracted row by row. Embedded diagrams are both OCR'd and described by a vision model. A chunk never spans two pages, headings, tables or images. |
+| Vector search for the top results | **Hybrid retrieval.** Exact identifiers (`page 54`, `Table 3`, `§15`) are matched in SQL. Vector similarity and Postgres full-text results are then merged with Reciprocal Rank Fusion. |
+| "Answer only from the context" in the prompt | **Grounding enforced in code.** Matter isolation is a SQL `WHERE` clause. Below the relevance threshold the model is never called. After generation, each citation is checked and unsupported sentences are removed. |
+| Citations are a guess at the page | **Stored `Citation` rows** with the document, page number, section path and quoted excerpt. They survive deletion of the source file. |
+| The same approach at any size | **Two regimes, chosen by size.** Below about 400K characters the model sees every chunk, so "summarise everything" is complete. Above that, ranked hybrid retrieval is used, and the answer tells the user which regime produced it. |
+| "Not found" is treated as an error | A fixed `NOT_FOUND` reply when the documents don't cover the question, and a separate `OUT_OF_SCOPE` reply for requests for legal judgment. |
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    subgraph Client
-        UI["Web UI<br/>React SPA (Vercel)"]
-    end
+The system is a frontend, one backend and one database. **The browser never touches the database**: every read and write is an HTTP call to the backend.
 
-    subgraph Backend["API (Cloud Run)"]
-        API["Express API<br/>/api/v1"]
-        AUTH["Auth middleware<br/>sessions · roles · CSRF"]
-        CHAT["Chat sessions"]
-        NL["Assistant orchestrator"]
-        RX["Prescription parser"]
-        RISK["Risk query engine"]
-        EXP["Explanation service"]
-        IMP["Data import worker"]
-    end
+| Component | Responsibility | Notes |
+|---|---|---|
+| [`frontend/`](frontend/) | UI only | Next.js 15 App Router, React 19, strict TypeScript. No database driver and no API routes of its own. Server Components forward the session cookie explicitly; client components use `credentials: 'include'`. |
+| [`backend-python/`](backend-python/) | Authentication, all CRUD and all AI | FastAPI, Python 3.13, one process. It serves the public `/api/*` routes and runs document ingestion and the chat pipeline, which `/api` calls in-process after checking authentication and matter ownership. |
+| [`database/`](database/) | The Postgres schema | Drizzle Kit migrations, kept separate from the backend. The backend reads and writes the tables but never creates or alters them. |
 
-    LLM[["Groq LLM"]]
-    DB[("Neo4j<br/>(AuraDB)")]
+The backend uses **PostgreSQL 16 with `pgvector`**. Files are stored outside the database, behind a `StorageService` interface (a local `uploads/` folder in development).
 
-    UI -- "HTTPS · JSON / NDJSON" --> API --> AUTH
-    AUTH --> CHAT --> NL
-    AUTH --> RX
-    AUTH --> RISK
-    AUTH --> IMP
-    NL --> RISK
-    NL --> EXP
-    NL -. extract / compose .-> LLM
-    RX -. extract names .-> LLM
-    RISK --> DB
-    EXP --> DB
-    CHAT --> DB
-    IMP --> DB
+The backend follows a layered (ports and adapters) design:
+
+```
+domain/          Frozen dataclasses and business rules. No framework code, no I/O.
+application/     One service per entity, plus ports defined as typing.Protocol classes.
+infrastructure/  Adapters: raw-SQL repositories, embeddings, OCR, LLM, storage, scheduler.
+web/             FastAPI routers, error shapes, the composition root.
 ```
 
-**Design principles**
+Ingestion runs in a background thread, so the upload response doesn't wait for it. Chat is synchronous, because the user is waiting for the answer. There is no message queue yet. That is a deliberate scope decision, and every failure still ends in a visible `Document.status`.
 
-- **One-way data flow:** `route → auth middleware → module → repository → Neo4j`.
-- **Clean, layered modules.** Every module that owns a business rule is split into:
-  - `domain/`: pure functions with no I/O
-  - `application/`: use cases that depend only on port interfaces
-  - `infrastructure/`: the Neo4j and Groq adapters
+> [!NOTE]
+> Until November 2026, authentication and CRUD ran in a separate Spring Boot service that called the Python AI service over HTTP. It was ported to Python with response-for-response parity, as recorded in [`08-Technology-Decision-Log.md`](08-Technology-Decision-Log.md). Some diagrams in [`diagrams/`](diagrams/) still show the earlier three-service layout.
 
-  Only infrastructure code imports `neo4j-driver`. This lets the business rules be unit-tested without a database.
-- **Single risk pipeline.** Every input mode (chat, dictation, form, PDF) ends at the same `checkRisks` use case, so there is only one Cypher path to keep correct.
-- **Shared types.** `@disa/shared-types` holds the request and response contracts used by both the web app and the API.
+<p align="center">
+  <img src="diagrams/04_query_processing_architecture.png" alt="Query processing: two regimes chosen by corpus size" width="880">
+</p>
 
----
+More diagrams (PNG plus editable SVG) are in [`diagrams/`](diagrams/). They cover ingestion, retrieval, chunking, citations, the data model, context-window management and the end-to-end user journey.
 
-## Tech Stack
+## The RAG pipeline
 
-| Layer | Technology |
-|-------|-----------|
-| **Frontend** | React 18, TypeScript, Vite 6, Cytoscape.js (graph view), jsPDF (report export), react-markdown (sanitized), Web Speech API |
-| **Backend** | Node.js 26, Express 4, TypeScript (run with `tsx`), Multer, pdfjs-dist, csv-parse |
-| **Database** | Neo4j 5.24 (Community locally, AuraDB Free in production) |
-| **AI** | Groq (OpenAI-compatible API): `openai/gpt-oss-120b` for answers, `openai/gpt-oss-20b` for extraction, with rotation across multiple API keys |
-| **Auth & security** | bcrypt, JWT (HS256, database-backed sessions), HttpOnly partitioned cookies, Helmet, express-rate-limit with a Neo4j-backed store |
-| **Testing** | Vitest |
-| **Tooling** | pnpm workspaces (monorepo), Docker, Docker Compose |
-| **Hosting** | Vercel (web), Google Cloud Run (API), Neo4j AuraDB (database), GitHub Actions (Aura keep-alive) |
+The full design is in [`06-AI-Architecture.md`](06-AI-Architecture.md), and its evolution, including every real bug found and fixed, is in [`RAG-Pipeline-Development-History.md`](RAG-Pipeline-Development-History.md).
 
----
+### Ingestion
 
-## Graph Data Model
+`IngestionService.ingest()` runs fetch → extract → chunk → embed → store, and always ends with the Document in `ready` or `failed`.
 
-```mermaid
-erDiagram
-    USER ||--o{ CHAT_SESSION : OWNS
-    USER ||--o{ AUTH_SESSION : HAS_AUTH_SESSION
-    CHAT_SESSION ||--o{ CHAT_MESSAGE : HAS_MESSAGE
-    CHAT_SESSION ||--|| PATIENT : HAS_PROFILE
-    PATIENT }o--o{ DRUG : TAKES
-    PATIENT }o--o{ ALLERGEN : HAS_ALLERGY
-    PATIENT }o--o{ DISEASE : HAS_CONDITION
-    DRUG }o--o{ DRUG : "INTERACTS_WITH (severity, riskDescription, tip)"
-    DRUG }o--o{ DISEASE : "CONTRAINDICATED_FOR (severity)"
-    DRUG }o--o{ ALLERGEN : "CONTAINS_ALLERGEN (severity)"
-    DRUG }o--o{ SIDE_EFFECT : HAS_SIDE_EFFECT
-    QUERY_LOG_ENTRY }o--o| PATIENT : REFERENCED
-```
+- **Extraction** depends on the file type.
+  - **PDF** (`pdfplumber` and `pypdf`): font metrics per character determine heading levels; tables are detected and excluded from the prose pass; real page numbers are kept. Embedded images are deduplicated by content hash and assigned to the pages that actually draw them.
+  - **DOCX** (`python-docx`): the document is walked in order, with headings taken from the real paragraph styles, tables from the real table elements, and page numbers from page-break markers where present.
+  - **Images and embedded diagrams** are OCR'd with RapidOCR for exact text and described by a Gemini vision model for structure and flow. A failed description is logged and skipped; it never fails the Document.
+- **Chunking** ([`app/domain/chunk.py`](backend-python/app/domain/chunk.py), a pure function) packs whole sentences into chunks of about 1,000 characters (850 for tables) with about 150 characters of overlap. A change of page, heading, chunk type or element number always starts a new chunk, so each chunk maps to exactly one real location.
+- **Embedding** uses `all-MiniLM-L6-v2` (384 dimensions) through `fastembed` on ONNX Runtime. It runs locally, with no API key, no per-call cost and no PyTorch.
+- **Storage** is a raw SQL insert into `document_chunks` with an explicit `CAST(:embedding AS vector)`.
 
-**Rules enforced in the domain layer and the database schema:**
-- `INTERACTS_WITH`, `CONTRAINDICATED_FOR` and `CONTAINS_ALLERGEN` cannot exist without a `severity`.
-- A relationship can never create its endpoint nodes implicitly. Both nodes must already exist.
-- A patient profile cannot reference a drug, allergen or condition that doesn't exist.
-- Patients and drugs are soft-deleted, so historical query-log entries still resolve.
+### Query
 
----
+In `ChatService`:
 
-## Getting Started
+1. If the Matter has no `ready` Document, the API returns HTTP 422 instead of an answer.
+2. **Corpus of 400,000 characters or fewer:** every chunk is sent to the model, with no ranking and no threshold (`full_context = true`).
+3. **Larger corpus:** hybrid retrieval.
+   - A regular expression extracts page, section, table or image numbers, which are looked up directly in SQL. These hits bypass the relevance threshold.
+   - Vector search (top 20) and keyword search (top 20) run in parallel. The keyword query joins terms with OR, because Postgres's default AND logic returns nothing if one word is missing from the text.
+   - Results are merged with Reciprocal Rank Fusion (`k = 60`).
+   - If nothing clears the threshold and there is no exact hit, the model is not called and the fixed `NOT_FOUND` reply is returned.
 
-### Prerequisites
+### Generation and grounding
 
-| Tool | Version |
-|------|---------|
-| [Node.js](https://nodejs.org/) | 24 or later (26 LTS recommended) |
-| [pnpm](https://pnpm.io/) | 9.15.9 (see `packageManager` in `package.json`) |
-| [Docker](https://www.docker.com/) | For the local Neo4j instance |
-| [Groq API key](https://console.groq.com/) | Free tier works |
+- The model is Google Gemini, called through its OpenAI-compatible endpoint with the `openai` SDK, at `temperature = 0`. The system prompt requires citations, and each context passage is labelled with its real `(Page N)`, `(Section: "…")` or `(Table N)`. If one model hits its rate limit (HTTP 429), the next model in `LLM_CHAT_MODELS` is tried.
+- `verify_citations()` (a pure function) splits the answer into sentences and removes any factual sentence whose `[n]` marker doesn't point to a chunk retrieved for this question. If anything was removed, the answer is regenerated once. If that still fails, the cleaned answer is kept with a visible note about the gap.
+- `validate_assistant_message()` (business rule BR-006) refuses to store an assistant message that has content but no citations, except for the fixed `NOT_FOUND` and `OUT_OF_SCOPE` replies.
 
-> [!WARNING]
-> **Use pnpm, not npm or yarn.** `@disa/shared-types` is linked with the `workspace:*` protocol. npm silently copies the package instead of linking it, which lets the API and UI types drift apart.
-
-### 1. Clone and install
-
-```bash
-git clone https://github.com/atharva-aiml/Drug_Interaction_Safety_Assistant.git
-cd Drug_Interaction_Safety_Assistant
-pnpm install
-```
-
-### 2. Start Neo4j
-
-```bash
-docker compose up -d neo4j
-```
-
-The Neo4j Browser is available at <http://localhost:7474>, and Bolt at `bolt://localhost:7687`. The ports are bound to `127.0.0.1` only.
-
-### 3. Configure the API
-
-Create `apps/api/.env`:
-
-```dotenv
-PORT=4000
-NEO4J_URI=bolt://localhost:7687
-NEO4J_USER=neo4j
-NEO4J_PASSWORD=password123
-JWT_SECRET=<at least 32 random characters>
-GROQ_API_KEYS=<key1>,<key2>
-```
-
-Generate a strong `JWT_SECRET` with:
-
-```bash
-node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
-```
-
-### 4. Create the schema and seed the demo catalog
-
-```bash
-pnpm db:migrate
-pnpm db:seed
-```
-
-> The API also creates the schema and seeds an empty database on boot, unless `AUTO_SEED=false`.
-
-### 5. Run
-
-```bash
-pnpm dev
-```
-
-| Service | URL |
-|---------|-----|
-| Web app | <http://localhost:5173> |
-| API | <http://localhost:4000/api/v1> |
-| Health check | <http://localhost:4000/api/v1/health> |
-
-Register an account in the web app and start a chat. For example: *"I'm taking warfarin and aspirin, and I'm allergic to penicillin."*
-
----
-
-## Configuration
-
-### API (`apps/api/.env`)
-
-| Variable | Required | Default | Description |
-|----------|:-------:|---------|-------------|
-| `NEO4J_URI` | ✅ | — | `bolt://localhost:7687` locally; `neo4j+s://…` for AuraDB |
-| `NEO4J_USER` | ✅ | — | Neo4j username |
-| `NEO4J_PASSWORD` | ✅ | — | Neo4j password |
-| `JWT_SECRET` | ✅ | — | At least 32 characters. The API refuses to boot with a shorter secret |
-| `GROQ_API_KEYS` | ✅ | — | Comma-separated Groq keys. The API rotates past keys that hit their rate limit |
-| `PORT` | | `4000` | Cloud Run injects `8080` |
-| `GROQ_MODEL` | | `openai/gpt-oss-120b` | Model that composes answers |
-| `GROQ_EXTRACTION_MODEL` | | `openai/gpt-oss-20b` | Model that extracts entities and medication names |
-| `CORS_ORIGINS` | prod | *(any origin)* | Comma-separated web origins. **Required in production for cookie login** |
-| `AUTO_SEED` | | `true` | Set to `false` in production and seed once manually |
-| `TRUST_PROXY_HOPS` | | `1` | Number of reverse proxies in front of the API (Cloud Run = 1) |
-| `NODE_ENV` | | — | `production` enables secure cookies, HTTPS redirect and security warnings |
-
-### Web (`apps/web/.env`)
-
-| Variable | Description |
-|----------|-------------|
-| `VITE_API_BASE_URL` | API origin **without** `/api/v1`. Leave it unset locally to use `http://localhost:4000`. It is inlined at build time and also feeds the production Content Security Policy's `connect-src`. |
-
----
-
-## Available Scripts
-
-Run from the repository root:
-
-| Command | Description |
-|---------|-------------|
-| `pnpm dev` | Start the API and web dev servers in parallel |
-| `pnpm dev:api` / `pnpm dev:web` | Start one dev server |
-| `pnpm test` | Run all Vitest suites across the workspace |
-| `pnpm typecheck` | Type-check every package |
-| `pnpm db:migrate` | Apply Neo4j constraints and indexes |
-| `pnpm db:seed` | Seed the synthetic demo catalog |
-| `pnpm --filter web build` | Build the web app for production |
-
----
-
-## API Overview
-
-All routes are prefixed with `/api/v1`. Cookie-authenticated write requests must send the `X-DISA-Client` header (CSRF protection).
-
-| Area | Endpoints | Access |
-|------|-----------|--------|
-| **Health** | `GET /health` | Public |
-| **Auth** | `POST /auth/register`, `POST /auth/login`, `GET /auth/session`, `POST /auth/logout` | Public / user |
-| **Chat** | `POST·GET /chat-sessions`, `GET·PATCH·DELETE /chat-sessions/:id`, `PATCH /chat-sessions/:id/pin`, `POST /chat-sessions/:id/messages` *(NDJSON stream)*, `POST /chat-sessions/:id/regenerate`, `POST /chat-sessions/:id/messages/:messageId/edit`, `PATCH /chat-sessions/:id/messages/:messageId/activate` | Owner only |
-| **Prescription** | `POST /prescription/parse` *(multipart PDF)* | User |
-| **Risk** | `POST /risk-check`, `GET /risks/:riskId` | User (own patients only) |
-| **Catalog (read)** | `GET /drugs`, `GET /allergens`, `GET /diseases` | User |
-| **Catalog (write)** | `POST·PUT·DELETE /drugs`, `POST /allergens`, `POST /diseases`, `POST /interactions`, `POST /drug-allergens`, `POST /contraindications` | Admin |
-| **Admin** | `/patients`, `GET /query-log`, `POST /admin/import`, `GET /admin/import/:jobId` | Admin |
-
-Errors use a consistent format: `{ "error": { "code", "message", "correlationId"? } }`. Unexpected failures return a `correlationId` that matches the server log entry, without exposing internal details.
-
----
+> This is a **deterministic pipeline, not an agent**: no LangChain or LangGraph, no planner, no tool-calling loop. It has one data-driven branch and at most one corrective regeneration.
 
 ## Security
 
-DISA went through a dedicated security hardening pass. Highlights:
+- **Authentication:** passwords are hashed with bcrypt (cost 12). Session tokens are 256-bit random values stored as SHA-256 hashes and sent in an httpOnly cookie, which is `Secure` over HTTPS. Each session is checked against the database on every request.
+- **Firm isolation (BR-008):** every route handler calls `resolve_lawyer(request)` first, and every query filters by firm in SQL. A request for another firm's record returns `404`, not `403`, so it doesn't reveal that the record exists.
+- **Rate limiting:** per-IP budgets on the whole API. Failed logins are limited per IP and email and per email, counting failures only, so a stranger can't lock an account out. A shared proxy secret stops callers from spoofing their IP with a forged `X-Forwarded-For` header.
+- **Uploads:** a size limit (25 MB by default) and a check of the file's magic bytes against the claimed type. DOCX files are also checked for zip bombs.
+- **HTTP hardening:** CORS restricted to the frontend's origin (other origins get `403`), `Cache-Control: private, no-store` on API responses, a strict Content-Security-Policy, `X-Frame-Options: DENY`, `nosniff`, `no-referrer` and HSTS over HTTPS.
+- **Reduced attack surface:** the OpenAPI docs and the internal AI routes are off unless explicitly enabled.
 
-- **Database-backed sessions.** Each login creates an `AuthSession` node, and a JWT (HS256 only, with `iss`, `aud`, `exp` and `sid` required) is accepted only while its session still exists. Logout, demotion and account deletion therefore take effect on the next request. The user's role is always read from the database, not from the token.
-- **HttpOnly cookies.** In production they are `Secure; SameSite=None; Partitioned` (CHIPS), with a CSRF header check. The token is never written to browser storage.
-- **Rate limiting backed by Neo4j,** so the limits hold across Cloud Run instances:
-  - Registration: 5 per hour per IP.
-  - Login: per-IP and per-username failure limits, with an OWASP device cookie so an attacker can't lock a user out of a browser they've already logged in from.
-  - LLM-triggering routes: 20 per minute per user.
-  - Rate-limit keys are stored as SHA-256 hashes, so no raw IP addresses or usernames are kept.
-- **Authorization:**
-  - Chat sessions are owner-only.
-  - Patient IDs must belong to one of the caller's own sessions. Otherwise the API answers 404, so other users' IDs aren't confirmed to exist.
-  - All catalog writes and imports are admin-only.
-  - There is no admin sign-up path. Accounts are promoted directly in the database.
-- **LLM hardening.** Every system prompt marks user input as untrusted, prescription text is wrapped in delimiters, and LLM output is filtered by length and shape before use.
-- **Upload safety.** Only PDF prescriptions and CSV imports are accepted, with size limits. CSV imports are scanned for PII before any other processing.
-- **Hardened headers.** Helmet on the API; HSTS, a CSP and a strict Permissions-Policy on the web app; HTTPS enforced in production.
+## Technology stack
 
-Found a vulnerability? Please report it privately to the maintainer instead of opening a public issue.
+| Area | Technology |
+|---|---|
+| Frontend | Next.js 15 · React 19 · TypeScript (strict) · pnpm |
+| Backend | Python 3.13 · FastAPI · Uvicorn · SQLAlchemy Core (raw `text()` SQL) |
+| Database | PostgreSQL 16 · `pgvector` (`vector(384)`) · Postgres full-text search |
+| Migrations | Drizzle ORM and Drizzle Kit (TypeScript) |
+| LLM | Google Gemini (`gemini-3.5-flash-lite`, with `gemini-3.1-flash-lite` as fallback) through the `openai` SDK |
+| Embeddings | `fastembed` on ONNX Runtime · `all-MiniLM-L6-v2` |
+| OCR | RapidOCR (PP-OCR models on ONNX Runtime, CPU) |
+| Document parsing | `pypdf` · `pdfplumber` · `python-docx` · `cryptography` (for AES-encrypted PDFs) · Pillow |
+| Authentication | `bcrypt` and SHA-256 session tokens (self-hosted) |
+| Testing | pytest · FastAPI `TestClient` · Playwright |
+| Deployment | Vercel (frontend) · Google Cloud Run (backend, Docker) |
 
----
+The backend has **no PyTorch dependency**. Moving embeddings and OCR to ONNX Runtime reduced the container image from about 1.7 GB to about 0.7 GB unpacked.
+
+## Repository structure
+
+```
+.
+├── frontend/                 Next.js app (UI only)
+│   ├── app/                  Routes: dashboard, clients, matters, search, notifications, account, firm, auth
+│   ├── components/           Shared UI components
+│   └── lib/api/              Backend client helpers
+├── backend-python/           FastAPI backend (auth, CRUD and AI)
+│   ├── app/
+│   │   ├── domain/           Business rules, chunking, citation verification
+│   │   ├── application/      Services and Protocol ports
+│   │   ├── infrastructure/   Persistence, LLM, embeddings, OCR, storage, rate limiting
+│   │   └── web/              API routers and the composition root
+│   ├── tests/                pytest suite: domain, application, infrastructure, web
+│   └── Dockerfile            Production image (Cloud Run)
+├── database/                 Drizzle schema, migrations and seed templates
+├── tests/                    Playwright end-to-end tests
+├── diagrams/                 Architecture diagrams (PNG, SVG and generator scripts)
+├── docker-compose.yml        Local PostgreSQL 16 with pgvector
+└── 01–08 *.md                Design documents (see Documentation)
+```
+
+## Getting started
+
+### Prerequisites
+
+- [Docker](https://www.docker.com/), to run PostgreSQL with `pgvector`
+- [Node.js](https://nodejs.org/) 20 or later, and [pnpm](https://pnpm.io/) (`npm install -g pnpm`)
+- [Python](https://www.python.org/) 3.13
+- A **Google Gemini API key**. The free tier from [Google AI Studio](https://aistudio.google.com/) is enough for development.
+
+> [!WARNING]
+> Google may use prompts sent on the Gemini free tier to improve its products. Use sample documents only, never real client data.
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/<your-username>/legal-ai-assistant.git
+cd legal-ai-assistant
+```
+
+### 2. Start the database
+
+```bash
+docker compose up -d        # PostgreSQL 16 with pgvector, bound to 127.0.0.1:5432
+
+# Enable the vector extension (once)
+docker compose exec postgres psql -U legal_ai -d legal_ai_assistant \
+  -c "CREATE EXTENSION IF NOT EXISTS vector;"
+```
+
+### 3. Apply migrations and seed templates
+
+```bash
+cd database
+pnpm install
+echo "DATABASE_URL=postgresql://legal_ai:legal_ai_dev_password@localhost:5432/legal_ai_assistant" > .env.local
+pnpm db:migrate
+
+# Seed the built-in draft templates
+docker compose exec -T postgres psql -U legal_ai -d legal_ai_assistant < seed-templates.sql
+```
+
+### 4. Start the backend (port 8080)
+
+```bash
+cd backend-python
+python -m venv .venv
+source .venv/bin/activate          # Windows (Git Bash): source .venv/Scripts/activate
+pip install -r requirements.txt
+
+echo "GOOGLE_API_KEY=your-key-here" > .env
+
+uvicorn app.main:app --port 8080 --reload
+```
+
+The first ingestion or chat request downloads the embedding model (about 87 MB) into `backend-python/.model-cache/`. The OCR models ship inside the `rapidocr` package. The hourly deadline-reminder scan starts with the server.
+
+### 5. Start the frontend (port 3000)
+
+```bash
+cd frontend
+pnpm install
+cp .env.local.example .env.local   # points the app at http://localhost:8080
+pnpm dev
+```
+
+Open **http://localhost:3000**. Register a firm, create a Client and a Matter, upload a document, and ask a question once it shows as ready.
+
+> [!TIP]
+> On a machine with about 8 GB of RAM, start the frontend with a smaller heap: `NODE_OPTIONS="--max-old-space-size=512" pnpm dev`.
+
+### Common commands
+
+| Task | Command | Run from |
+|---|---|---|
+| Start the frontend | `pnpm dev` | `frontend/` |
+| Type-check the frontend | `pnpm typecheck` | `frontend/` |
+| Start the backend | `uvicorn app.main:app --port 8080 --reload` | `backend-python/` |
+| Run the backend tests | `pytest` | `backend-python/` |
+| Generate a migration | `pnpm db:generate` | `database/` |
+| Apply migrations | `pnpm db:migrate` | `database/` |
+| Browse the data | `pnpm db:studio` | `database/` |
+| Run the end-to-end tests | `pnpm test:e2e` | `tests/` |
+
+## Configuration
+
+### Backend (`backend-python/.env`)
+
+Settings are loaded in [`app/infrastructure/config.py`](backend-python/app/infrastructure/config.py). Only `GOOGLE_API_KEY` is required.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `GOOGLE_API_KEY` | none (required) | Gemini API key |
+| `DATABASE_URL` | local Docker database | PostgreSQL connection string |
+| `LLM_CHAT_MODELS` | `gemini-3.5-flash-lite,gemini-3.1-flash-lite` | Models to try, in order; the next is used after a 429 |
+| `LLM_BASE_URL` | Gemini's OpenAI-compatible endpoint | LLM API base URL |
+| `STORAGE_DIR` | `<repo>/uploads` | Where uploaded files are stored |
+| `EMBEDDING_CACHE_DIR` | `backend-python/.model-cache` | Embedding model cache |
+| `FRONTEND_ORIGIN` | `http://localhost:3000` | The only origin allowed by CORS |
+| `SECURE_COOKIES` | `true` when `FRONTEND_ORIGIN` uses HTTPS | Sets the `Secure` flag on the session cookie |
+| `MAX_UPLOAD_BYTES` | `26214400` (25 MB) | Upload size limit |
+| `MAX_JSON_BODY_BYTES` | `1048576` (1 MB) | JSON body size limit |
+| `RATE_LIMIT_ENABLED` | `true` | Turn off for local load or end-to-end runs |
+| `TRUSTED_PROXY_SECRET` | empty | Must match the frontend's `BACKEND_PROXY_SECRET` in production |
+| `EXPOSE_API_DOCS` | `false` | Serve `/docs` and `/openapi.json` (local debugging only) |
+| `EXPOSE_INTERNAL_AI_ROUTES` | `false` | Mount the unauthenticated ingestion and chat routes (debugging only) |
+
+### Frontend (`frontend/.env.local`)
+
+| Variable | Purpose |
+|---|---|
+| `JAVA_API_URL` | Backend URL for Server Components (server-side only) |
+| `NEXT_PUBLIC_JAVA_API_URL` | Backend URL for client components |
+| `BACKEND_PROXY_SECRET` | Production only; server-side only. Same value as the backend's `TRUSTED_PROXY_SECRET` (for example, from `openssl rand -hex 32`). |
+
+The `JAVA_` prefix is left over from the earlier Spring Boot backend. These variables point at the Python backend.
 
 ## Testing
 
 ```bash
-pnpm test        # all unit tests (API + web)
-pnpm typecheck   # strict TypeScript across the workspace
+# Backend: domain, application, infrastructure and web tests (PostgreSQL must be running)
+cd backend-python && pytest
+
+# End-to-end: Playwright, with the frontend and backend running
+cd tests
+pnpm install
+pnpm exec playwright install
+pnpm test:e2e
 ```
 
-- **Domain tests** cover the pure business rules: severity validation, path grounding, emergency detection, entity resolution, PII scanning and more.
-- **Application tests** run the use cases against hand-written in-memory fakes of the repository ports, so the suite needs no database or network.
-- **Web tests** cover graph-element mapping, severity ordering, report export, NDJSON stream parsing, dictation timing and sanitized markdown rendering.
+The backend has more than 300 pytest tests, organised to mirror `app/`:
 
-The suite contains roughly 400 test cases in 42 test files.
+- **Domain tests** are plain unit tests of the business rules.
+- **Application tests** use hand-written in-memory fakes that implement the Protocol ports, rather than mocks.
+- **API tests** use FastAPI's `TestClient` against a real PostgreSQL database. Ingestion is replaced by a recorder, so no model is loaded.
 
-> **Testing principle:** the graph database is never mocked for anything that exercises a traversal. Query correctness is the core of this project, and a mocked graph would only test the mock.
+The testing rules:
 
----
+- Every business rule (BR-001 to BR-009) has at least one test proving that it is enforced.
+- Every API endpoint has a happy-path test and a cross-firm isolation test, which expects `404`.
+- AI answers are never checked against exact text, because they aren't deterministic. Tests check structure instead: a citation exists and points to a real document, a below-threshold question never reaches the LLM, and an unverifiable citation is removed or regenerated.
 
 ## Deployment
 
-The project is deployed as **Vercel (web) + Google Cloud Run (API) + Neo4j AuraDB Free**.
+The project is set up for:
 
-**API on Cloud Run.** Build the image from the **repository root**, because it needs the workspace lockfile and `packages/shared-types`:
+- **Frontend on Vercel.** The browser calls `/api` on the frontend's own origin, and a rewrite in `next.config.ts` forwards it to the backend. This keeps the session cookie first-party.
+- **Backend on Google Cloud Run.** It is built from [`backend-python/Dockerfile`](backend-python/Dockerfile) on `python:3.13-slim`. The embedding and OCR models are downloaded at build time, so a cold start doesn't fetch them.
 
-```bash
-# Local Docker
-docker build -f apps/api/Dockerfile -t disa-api .
+For production:
 
-# Or Cloud Build
-gcloud builds submit --config cloudbuild.yaml \
-  --substitutions=_IMAGE=REGION-docker.pkg.dev/PROJECT/REPO/disa-api:TAG .
-```
+- Set `FRONTEND_ORIGIN` to the deployed frontend URL.
+- Set `TRUSTED_PROXY_SECRET` on the backend and `BACKEND_PROXY_SECRET` on the frontend to the same random value.
+- Point `DATABASE_URL` at a PostgreSQL 16 instance with `pgvector`.
 
-Set the environment variables listed under [Configuration](#configuration), including `CORS_ORIGINS`, `AUTO_SEED=false` and a `neo4j+s://` URI. If you use bulk import in production, deploy with `--no-cpu-throttling`, because the import worker runs after the HTTP response returns.
+> [!NOTE]
+> The `/api` rewrite in `next.config.ts` is fixed when the frontend is **built**, while Server Components read `JAVA_API_URL` when it **runs**. Set both to the same backend URL, or every page will redirect to the login screen.
 
-**Database.** Seed AuraDB once from a machine pointed at it:
+## Project status and roadmap
 
-```bash
-pnpm db:migrate && pnpm db:seed
-```
+The build history is in [`07-Build-Plan.md`](07-Build-Plan.md).
 
-**Web on Vercel.** Set the project root to `apps/web` and set `VITE_API_BASE_URL` to the Cloud Run URL. `vercel.json` handles SPA rewrites and security headers.
+| Version | Scope | Status |
+|---|---|---|
+| V0.1 | Walking skeleton: self-hosted authentication and the first Client round trip | ✅ Done |
+| V0.2 | Clients and Matters | ✅ Done |
+| V0.3 | Document ingestion: extraction, OCR, chunking, embedding | ✅ Done |
+| V0.4 | AI chat: hybrid retrieval, grounded generation, citation verification | ✅ Done |
+| V0.5 | Deadlines and notifications | ✅ Done |
+| V0.6 | Search across Clients and Matters | ✅ Done |
+| V0.7 | Firm invitations | ⏸️ Deferred |
+| V0.8 | Draft generation | ✅ Done |
+| — | Backend consolidated from Java to Python; PyTorch removed; LLM moved to Gemini; security hardening | ✅ Done |
 
-**Keep-alive.** Aura Free pauses after a period of inactivity. `.github/workflows/aura-keepalive.yml` runs a daily `RETURN 1` query and needs the `NEO4J_URI`, `NEO4J_USER` and `NEO4J_PASSWORD` repository secrets.
+Planned, not yet built:
 
----
+- [ ] Cloudflare R2 storage (the `StorageService` interface is ready for it)
+- [ ] A job queue for ingestion retries
+- [ ] OCR for scanned, image-only PDFs
+- [ ] An approximate-nearest-neighbour index on the embedding column, and a cross-encoder reranker
+- [ ] A map-reduce path for very large Matters
+- [ ] Email delivery for deadline reminders
+- [ ] Real DOCX and PDF output for generated drafts
+- [ ] Firm invitations (V0.7)
+- [ ] A formal evaluation set for the RAG pipeline
 
-## Project Structure
+## Known limitations
 
-```
-.
-├── apps/
-│   ├── api/                      # Express + Neo4j backend
-│   │   ├── Dockerfile
-│   │   └── src/
-│   │       ├── app.ts            # Middleware, routing, error handling
-│   │       ├── config.ts         # Validated environment config
-│   │       ├── db/               # Neo4j client, schema/migrations, seed data
-│   │       ├── lib/              # asyncHandler, cookies, rate limits
-│   │       └── modules/
-│   │           ├── auth/               # Registration, login, sessions, roles
-│   │           ├── drugs/ allergens/ diseases/   # Reference catalog
-│   │           ├── patients/           # Patient medication profiles
-│   │           ├── interactions/       # Drug–drug risk rules
-│   │           ├── allergy-links/      # Drug–allergen risk rules
-│   │           ├── contraindications/  # Drug–disease risk rules
-│   │           ├── risk-check/         # Orchestrates all three risk types
-│   │           ├── explanations/       # Risk paths + grounded explanations
-│   │           ├── assistant/          # NL orchestrator (LLM adapter, safety rules)
-│   │           ├── chat-sessions/      # Sessions, messages, history summarization
-│   │           ├── prescription/       # PDF → medication names → chat
-│   │           ├── query-log/          # Audit log of risk checks
-│   │           └── data-import/        # Async CSV bulk import
-│   └── web/                      # React SPA
-│       ├── vercel.json
-│       └── src/
-│           ├── api.ts            # The only module that calls the backend
-│           ├── components/       # Chat page, composer, sidebar, graph view…
-│           ├── chat/             # Streaming, dictation, session grouping/search
-│           ├── graph/            # Risk → Cytoscape elements
-│           ├── risk/             # Severity ordering
-│           └── export/           # PDF report export
-├── packages/
-│   └── shared-types/             # API contracts shared by web + api
-├── demo-data/                    # Sample CSV for bulk import
-├── design/                       # UI design explorations
-├── docs/                         # Charter, requirements, architecture, build plan
-├── docker-compose.yml            # Local Neo4j
-└── cloudbuild.yaml               # Cloud Build config for the API image
-```
-
----
+- **Scanned, image-only PDFs are not ingested.** They have no text layer, so the Document ends as `failed`. Standalone image uploads are OCR'd.
+- **Citation checking is not fact-checking.** `verify_citations()` confirms that each factual sentence cites a chunk that was actually retrieved. It does not confirm that the chunk supports the claim. The right description is "grounded in retrieved evidence", not "free of hallucinations".
+- **Cross-references are not followed.** A line such as "see Section 8.2" is not resolved to that section.
+- **Answers are not streamed.** The typing effect is an animation over a complete response.
+- **Broad questions about very large Matters (over about 400K characters) are best effort.** The answer says when this applies (`full_context = false`).
+- **Latency:** questions that send the whole Matter to the model have taken 10 to 15 seconds; narrow questions take 2 to 7 seconds.
+- **Gemini free-tier limits:** each model allows about 250K input tokens per minute, so a few full-context questions in a row on a large Matter can be rate-limited.
+- **Rate limits are kept in memory per instance.** With several Cloud Run instances, each instance has its own budget.
+- **Some Playwright specs predate the latest UI redesign** and need updated selectors.
+- **Generated drafts are plain text,** not DOCX or PDF.
 
 ## Documentation
 
-The `docs/` folder holds the full project record:
+The numbered documents at the repository root are the design record:
 
 | Document | Contents |
-|----------|----------|
-| [01 — Charter & Discovery](docs/01-charter-and-discovery.md) | Problem statement, target users, goals, scope |
-| [02 — Requirements](docs/02-requirements.md) | Functional / non-functional requirements, business rules, acceptance criteria |
-| [03 — UX & Product Design](docs/03-ux-product-design.md) | User journeys and screen inventory |
-| [04 — Design System](docs/04-design-system.md) | Tokens, components, states |
-| [05 — System Architecture](docs/05-system-architecture.md) | Components, graph schema, API, auth flow |
-| [07 — Technology Decision Log](docs/07-technology-decision-log.md) | Why Neo4j, Cytoscape.js, and the other choices |
-| [08 — Build Plan](docs/08-build-plan.md) | Versioned delivery log with verification notes |
-| [v2 — Conversational Assistant](docs/v2-conversational-assistant/) | Requirements, UX and architecture for the chat interface |
+|---|---|
+| [`01-Charter-and-Discovery.md`](01-Charter-and-Discovery.md) | Problem statement, users and scope |
+| [`02-Requirements.md`](02-Requirements.md) | Functional and non-functional requirements, business rules (BR-xxx), acceptance criteria |
+| [`03-UX-Product-Design.md`](03-UX-Product-Design.md) | 16 screens, information architecture, user journeys |
+| [`04-Design-System.md`](04-Design-System.md) | Typography, colour and component tokens |
+| [`05-System-Architecture.md`](05-System-Architecture.md) | Modules, schema, API and authentication flow |
+| [`06-AI-Architecture.md`](06-AI-Architecture.md) | Ingestion, retrieval, grounding rules and failure modes |
+| [`07-Build-Plan.md`](07-Build-Plan.md) | Versioned build history |
+| [`08-Technology-Decision-Log.md`](08-Technology-Decision-Log.md) | Each technology decision, dated, with the experiment behind it |
+| [`RAG-Pipeline-Development-History.md`](RAG-Pipeline-Development-History.md) | How the RAG pipeline evolved, including each real bug and fix |
+| [`CLAUDE.md`](CLAUDE.md) | Coding conventions and a running list of known pitfalls |
 
----
+## License and disclaimer
 
-## Roadmap
+This repository doesn't include a license yet, so all rights are reserved by the author. Add a `LICENSE` file before accepting outside contributions or allowing reuse.
 
-- [ ] **Multi-hop explorer:** free-form 3+ hop queries (e.g. patient → drug → side effect → interacting drug)
-- [ ] **Cypher view:** show the exact Cypher query behind each answer in the UI
-- [ ] **Quick-check popup:** check risks from explicit IDs without the chat flow
-- [ ] **"Currently tracking" panel:** a live view of the profile collected in a session
-- [ ] **Body diagram:** visualize affected body regions per condition
-- [ ] HTTP integration tests against a disposable Neo4j instance, and Playwright end-to-end tests for the main user journeys
-
----
-
-## Contributing
-
-Contributions are welcome. Please:
-
-1. Fork the repository and create a feature branch.
-2. Follow the conventions in [`CLAUDE.md`](CLAUDE.md):
-   - Use the layered module structure.
-   - Import `neo4j-driver` only in `infrastructure/` code.
-   - Wrap every async route handler in `asyncHandler`.
-   - Keep node labels and relationship types exactly as defined in the architecture document.
-3. Add tests for any new business rule.
-4. Make sure `pnpm typecheck` and `pnpm test` pass.
-5. Open a pull request that describes the change and how you verified it.
-
-Use only obviously synthetic data in code, fixtures and seed files. **Never use real PII.**
-
----
-
-## License
-
-No license has been granted yet, so all rights are reserved by the author. Contact the maintainer for usage permissions.
-
----
-
-<p align="center">
-  Built with Neo4j, TypeScript and React · <a href="https://github.com/atharva-aiml">@atharva-aiml</a>
-</p>
+This is a portfolio and learning project. It is **not** a production legal system, it does **not** provide legal advice, and it makes no guarantee of accuracy or completeness. Don't rely on it for real casework.
