@@ -1,0 +1,244 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  html,body{margin:0;background:#ffffff;}
+  svg{display:block;font-family:"Segoe UI",Inter,Arial,sans-serif;}
+  .h1{font-size:30px;font-weight:700;fill:#0f172a;}
+  .sub{font-size:15px;fill:#475569;}
+  .zone-t{font-size:15px;font-weight:700;letter-spacing:.06em;fill:#0f172a;}
+  .zone-s{font-size:12.5px;fill:#64748b;}
+  .bt{font-size:15px;font-weight:700;fill:#0f172a;}
+  .bs{font-size:12.5px;fill:#334155;}
+  .tiny{font-size:11.5px;fill:#64748b;}
+  .num{font-size:13px;font-weight:700;fill:#fff;}
+  .tag{font-size:10.5px;font-weight:700;letter-spacing:.05em;}
+  .mono{font-family:Consolas,"Cascadia Mono",monospace;font-size:12.3px;fill:#0f172a;}
+  .lbl{font-size:12px;fill:#334155;font-weight:600;}
+  .lbl2{font-size:11.5px;fill:#475569;}
+</style></head>
+<body>
+<svg width="1800" height="1140" viewBox="0 0 1800 1140" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#334155"/>
+    </marker>
+    <marker id="ahp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#7c3aed"/>
+    </marker>
+    <marker id="aht" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#0f766e"/>
+    </marker>
+  </defs>
+
+  <rect width="1800" height="1140" fill="#ffffff"/>
+
+  <!-- Title -->
+  <text x="40" y="58" class="h1">DISA — Drug Interaction Safety Assistant · System Architecture</text>
+  <text x="40" y="86" class="sub">Graph-grounded conversational risk checks: every clinical fact comes from a Neo4j traversal; the LLM only extracts entities and rephrases verified facts.</text>
+
+  <!-- ================= CLIENT ================= -->
+  <rect x="40" y="130" width="360" height="915" rx="14" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="62" y="162" class="zone-t">CLIENT</text>
+  <text x="62" y="181" class="zone-s">React 18 + TypeScript SPA · Vite · hosted on Vercel</text>
+
+  <text x="62" y="228" class="lbl">4 input modes → one chat pipeline</text>
+  <g>
+    <rect x="62" y="240" width="316" height="44" rx="8" fill="#fff" stroke="#cbd5e1"/>
+    <text x="78" y="267" class="bs"><tspan font-weight="700">Typed question</tspan> — free-text chat composer</text>
+    <rect x="62" y="292" width="316" height="44" rx="8" fill="#fff" stroke="#cbd5e1"/>
+    <text x="78" y="319" class="bs"><tspan font-weight="700">Voice dictation</tspan> — Web Speech API, auto-send</text>
+    <rect x="62" y="344" width="316" height="44" rx="8" fill="#fff" stroke="#cbd5e1"/>
+    <text x="78" y="371" class="bs"><tspan font-weight="700">Structured form</tspan> — pick meds / allergies</text>
+    <rect x="62" y="396" width="316" height="44" rx="8" fill="#fff" stroke="#cbd5e1"/>
+    <text x="78" y="423" class="bs"><tspan font-weight="700">Prescription PDF upload</tspan></text>
+  </g>
+
+  <text x="62" y="490" class="lbl">Rendering the answer</text>
+  <g>
+    <rect x="62" y="502" width="316" height="58" rx="8" fill="#fff" stroke="#cbd5e1"/>
+    <text x="78" y="526" class="bs" font-weight="700">Streaming chat transcript</text>
+    <text x="78" y="545" class="tiny">NDJSON tokens · markdown · stop-generating</text>
+    <rect x="62" y="568" width="316" height="58" rx="8" fill="#fff" stroke="#cbd5e1"/>
+    <text x="78" y="592" class="bs" font-weight="700">Risk cards</text>
+    <text x="78" y="611" class="tiny">Severity badges · "checked vs. general" tag</text>
+    <rect x="62" y="634" width="316" height="58" rx="8" fill="#fff" stroke="#cbd5e1"/>
+    <text x="78" y="658" class="bs" font-weight="700">Risk-path graph view</text>
+    <text x="78" y="677" class="tiny">Cytoscape.js · breadthfirst layout</text>
+    <rect x="62" y="700" width="316" height="58" rx="8" fill="#fff" stroke="#cbd5e1"/>
+    <text x="78" y="724" class="bs" font-weight="700">Report export</text>
+    <text x="78" y="743" class="tiny">PDF (jsPDF) / JSON, re-verified before save</text>
+    <rect x="62" y="766" width="316" height="58" rx="8" fill="#fff" stroke="#cbd5e1"/>
+    <text x="78" y="790" class="bs" font-weight="700">Emergency banner + disclaimer</text>
+    <text x="78" y="809" class="tiny">Fixed text, never LLM-generated</text>
+  </g>
+
+  <rect x="62" y="955" width="316" height="68" rx="8" fill="#eef2ff" stroke="#c7d2fe"/>
+  <text x="78" y="980" class="bs" font-weight="700">Shared types package</text>
+  <text x="78" y="999" class="tiny">@disa/shared-types — one request/response</text>
+  <text x="78" y="1014" class="tiny">contract for web + API (pnpm workspace)</text>
+
+  <!-- Client <-> API arrow -->
+  <text x="408" y="190" class="tiny">HTTPS</text>
+  <text x="408" y="226" class="tiny">JSON /</text>
+  <text x="408" y="240" class="tiny">NDJSON</text>
+
+  <!-- ================= BACKEND ================= -->
+  <rect x="460" y="130" width="830" height="915" rx="14" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="482" y="162" class="zone-t">API SERVICE</text>
+  <text x="600" y="162" class="zone-s">Node 20 · Express 4 · TypeScript · Docker on Google Cloud Run · layered modules (domain / application / infrastructure)</text>
+
+  <!-- Auth bar -->
+  <rect x="490" y="180" width="770" height="50" rx="9" fill="#fff" stroke="#94a3b8"/>
+  <text x="508" y="210" class="bt">Auth middleware</text>
+  <text x="648" y="210" class="bs">JWT Bearer verified on every route · bcrypt password hashing · per-session ownership check</text>
+
+  <!-- Chat Session Service -->
+  <rect x="490" y="255" width="420" height="82" rx="9" fill="#fff" stroke="#94a3b8"/>
+  <text x="508" y="282" class="bt">Chat Session Service</text>
+  <text x="508" y="303" class="bs">Sessions, message history, intake &amp; clarification state;</text>
+  <text x="508" y="321" class="bs">streams the turn back as NDJSON</text>
+
+  <!-- Prescription Parser -->
+  <rect x="930" y="255" width="330" height="82" rx="9" fill="#fff" stroke="#94a3b8"/>
+  <text x="948" y="282" class="bt">Prescription Parser</text>
+  <text x="948" y="303" class="bs">PDF → text (pdfjs-dist) → LLM lists meds</text>
+  <text x="948" y="321" class="bs">→ "I am taking X and Y" → back to chat</text>
+
+  <line x1="700" y1="230" x2="700" y2="252" stroke="#334155" stroke-width="2" marker-end="url(#ah)"/>
+  <line x1="1095" y1="230" x2="1095" y2="252" stroke="#334155" stroke-width="2" marker-end="url(#ah)"/>
+  <line x1="700" y1="337" x2="700" y2="362" stroke="#334155" stroke-width="2" marker-end="url(#ah)"/>
+  <text x="710" y="355" class="tiny">runTurn(message, history, session profile)</text>
+
+  <!-- Orchestrator container -->
+  <rect x="490" y="365" width="770" height="522" rx="10" fill="#ffffff" stroke="#475569" stroke-width="1.6"/>
+  <text x="508" y="393" class="bt">Assistant Orchestrator — one chat turn</text>
+  <text x="840" y="393" class="tiny">Steps run top-to-bottom; any step can end the turn early</text>
+
+  <!-- grounding boundary around steps 5-6 -->
+  <rect x="500" y="672" width="750" height="138" rx="9" fill="none" stroke="#0f766e" stroke-width="1.6" stroke-dasharray="7 5"/>
+  <text x="1068" y="687" class="tiny" fill="#0f766e" font-weight="700">FACT SOURCE: GRAPH ONLY</text>
+
+  <!-- Step template: x=512..1238, height 52 -->
+  <!-- 1 -->
+  <rect x="512" y="410" width="726" height="52" rx="8" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <circle cx="536" cy="436" r="13" fill="#475569"/><text x="536" y="441" class="num" text-anchor="middle">1</text>
+  <text x="560" y="431" class="bs" font-weight="700">Safety guards</text>
+  <text x="560" y="450" class="tiny">Emergency-symptom escalation (11 pattern categories) + off-topic filter — before any LLM call</text>
+  <rect x="1124" y="425" width="104" height="22" rx="11" fill="#e2e8f0"/><text x="1176" y="440" class="tag" fill="#334155" text-anchor="middle">DETERMINISTIC</text>
+
+  <!-- 2 -->
+  <rect x="512" y="470" width="726" height="52" rx="8" fill="#f5f3ff" stroke="#ddd6fe"/>
+  <circle cx="536" cy="496" r="13" fill="#7c3aed"/><text x="536" y="501" class="num" text-anchor="middle">2</text>
+  <text x="560" y="491" class="bs" font-weight="700">Entity extraction</text>
+  <text x="560" y="510" class="tiny">Meds, allergies, conditions, symptoms, denials, removals as JSON; catalog read in parallel</text>
+  <rect x="1124" y="485" width="104" height="22" rx="11" fill="#ede9fe"/><text x="1176" y="500" class="tag" fill="#6d28d9" text-anchor="middle">LLM · 20B</text>
+
+  <!-- 3 -->
+  <rect x="512" y="530" width="726" height="52" rx="8" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <circle cx="536" cy="556" r="13" fill="#475569"/><text x="536" y="561" class="num" text-anchor="middle">3</text>
+  <text x="560" y="551" class="bs" font-weight="700">Entity resolution against the real catalog</text>
+  <text x="560" y="570" class="tiny">Exact match resolves; fuzzy match asks "Did you mean…?"; close ties ask the user to pick</text>
+  <rect x="1124" y="545" width="104" height="22" rx="11" fill="#e2e8f0"/><text x="1176" y="560" class="tag" fill="#334155" text-anchor="middle">DETERMINISTIC</text>
+
+  <!-- 4 -->
+  <rect x="512" y="590" width="726" height="52" rx="8" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <circle cx="536" cy="616" r="13" fill="#475569"/><text x="536" y="621" class="num" text-anchor="middle">4</text>
+  <text x="560" y="611" class="bs" font-weight="700">Intake gate</text>
+  <text x="560" y="630" class="tiny">Gathers medications, allergies and conditions before concluding (max 2 asks)</text>
+  <rect x="1124" y="605" width="104" height="22" rx="11" fill="#e2e8f0"/><text x="1176" y="620" class="tag" fill="#334155" text-anchor="middle">DETERMINISTIC</text>
+
+  <!-- 5 -->
+  <rect x="512" y="694" width="726" height="52" rx="8" fill="#f0fdfa" stroke="#99f6e4"/>
+  <circle cx="536" cy="720" r="13" fill="#0f766e"/><text x="536" y="725" class="num" text-anchor="middle">5</text>
+  <text x="560" y="715" class="bs" font-weight="700">Risk Query Engine — 3 Cypher traversals</text>
+  <text x="560" y="734" class="tiny">INTERACTS_WITH · CONTAINS_ALLERGEN · CONTRAINDICATED_FOR — every risk edge carries a severity</text>
+  <rect x="1124" y="709" width="104" height="22" rx="11" fill="#ccfbf1"/><text x="1176" y="724" class="tag" fill="#0f766e" text-anchor="middle">NEO4J</text>
+
+  <!-- 6 -->
+  <rect x="512" y="752" width="726" height="52" rx="8" fill="#f0fdfa" stroke="#99f6e4"/>
+  <circle cx="536" cy="778" r="13" fill="#0f766e"/><text x="536" y="783" class="num" text-anchor="middle">6</text>
+  <text x="560" y="773" class="bs" font-weight="700">Explanation Service</text>
+  <text x="560" y="792" class="tiny">Builds the node/edge path per risk; assertGroundedInPath rejects any claim not on the path</text>
+  <rect x="1124" y="767" width="104" height="22" rx="11" fill="#ccfbf1"/><text x="1176" y="782" class="tag" fill="#0f766e" text-anchor="middle">NEO4J</text>
+
+  <!-- 7 -->
+  <rect x="512" y="822" width="726" height="52" rx="8" fill="#f5f3ff" stroke="#ddd6fe"/>
+  <circle cx="536" cy="848" r="13" fill="#7c3aed"/><text x="536" y="853" class="num" text-anchor="middle">7</text>
+  <text x="560" y="843" class="bs" font-weight="700">Grounded answer composition (streamed)</text>
+  <text x="560" y="862" class="tiny">LLM rephrases only the verified fact set + safety tips; fixed fallback text if the LLM fails</text>
+  <rect x="1124" y="837" width="104" height="22" rx="11" fill="#ede9fe"/><text x="1176" y="852" class="tag" fill="#6d28d9" text-anchor="middle">LLM · 120B</text>
+
+  <!-- Persistence rows -->
+  <rect x="490" y="907" width="770" height="56" rx="9" fill="#fff" stroke="#94a3b8"/>
+  <text x="508" y="931" class="bt">Persistence &amp; audit</text>
+  <text x="508" y="951" class="bs">Chat messages (risks, Cypher used, tips) · query log with re-checked severity tally (best-effort)</text>
+
+  <rect x="490" y="975" width="770" height="56" rx="9" fill="#fff" stroke="#94a3b8"/>
+  <text x="508" y="999" class="bt">Data import &amp; seed</text>
+  <text x="508" y="1019" class="bs">CSV → PII screen (SSN/MRN patterns) → schema validation → async job → idempotent MERGE</text>
+
+  <!-- ================= GROQ ================= -->
+  <rect x="1370" y="180" width="390" height="330" rx="14" fill="#faf5ff" stroke="#c4b5fd" stroke-width="1.5"/>
+  <text x="1392" y="212" class="zone-t" fill="#5b21b6">LLM · GROQ API</text>
+  <text x="1392" y="231" class="zone-s">OpenAI-compatible endpoint (external)</text>
+  <rect x="1392" y="248" width="346" height="56" rx="8" fill="#fff" stroke="#ddd6fe"/>
+  <text x="1408" y="272" class="bs" font-weight="700">gpt-oss-20b</text>
+  <text x="1408" y="291" class="tiny">Extraction, JSON mode — steps 2 + PDF parser</text>
+  <rect x="1392" y="312" width="346" height="56" rx="8" fill="#fff" stroke="#ddd6fe"/>
+  <text x="1408" y="336" class="bs" font-weight="700">gpt-oss-120b</text>
+  <text x="1408" y="355" class="tiny">Answer composition, streamed — step 7</text>
+  <text x="1392" y="396" class="bs">• Multi-key rotation on 429 / 401 / 403</text>
+  <text x="1392" y="418" class="bs">• Receives the grounded fact set only</text>
+  <text x="1392" y="440" class="bs">• No database access, no fact authority</text>
+  <text x="1392" y="462" class="bs">• Timeout / failure → safe fallback reply</text>
+
+  <!-- Parser -> Groq -->
+  <line x1="1260" y1="296" x2="1366" y2="296" stroke="#7c3aed" stroke-width="2" marker-end="url(#ahp)"/>
+  <!-- Orchestrator -> Groq -->
+  <path d="M1238,496 L1310,496 L1310,440 L1366,440" fill="none" stroke="#7c3aed" stroke-width="2" marker-end="url(#ahp)"/>
+  <path d="M1238,848 L1325,848 L1325,470 L1366,470" fill="none" stroke="#7c3aed" stroke-width="2" marker-end="url(#ahp)"/>
+
+  <!-- ================= NEO4J ================= -->
+  <rect x="1370" y="545" width="390" height="500" rx="14" fill="#f0fdfa" stroke="#5eead4" stroke-width="1.5"/>
+  <text x="1392" y="577" class="zone-t" fill="#115e59">GRAPH DB · NEO4J 5</text>
+  <text x="1392" y="596" class="zone-s">Neo4j AuraDB · only module infrastructure imports the driver</text>
+
+  <text x="1392" y="628" class="lbl">Clinical graph</text>
+  <text x="1392" y="652" class="mono">(Patient)-[:TAKES]-&gt;(Drug)</text>
+  <text x="1392" y="674" class="mono">(Drug)-[:INTERACTS_WITH {severity}]-(Drug)</text>
+  <text x="1392" y="696" class="mono">(Drug)-[:CONTAINS_ALLERGEN]-&gt;(Allergen)</text>
+  <text x="1392" y="718" class="mono">(Patient)-[:HAS_ALLERGY]-&gt;(Allergen)</text>
+  <text x="1392" y="740" class="mono">(Drug)-[:CONTRAINDICATED_FOR]-&gt;(Disease)</text>
+  <text x="1392" y="762" class="mono">(Patient)-[:HAS_CONDITION]-&gt;(Disease)</text>
+
+  <text x="1392" y="800" class="lbl">App state</text>
+  <text x="1392" y="824" class="mono">(User)-[:OWNS]-&gt;(ChatSession)</text>
+  <text x="1392" y="846" class="mono">(ChatSession)-[:HAS_PROFILE]-&gt;(Patient)</text>
+  <text x="1392" y="868" class="mono">(ChatSession)-[:HAS_MESSAGE]-&gt;(ChatMessage)</text>
+  <text x="1392" y="890" class="mono">(QueryLogEntry)-[:REFERENCED]-&gt;(Patient)</text>
+
+  <text x="1392" y="928" class="lbl">Integrity in the schema</text>
+  <text x="1392" y="950" class="bs">• Unique-id constraints on nodes and relationships</text>
+  <text x="1392" y="971" class="bs">• Severity required on every risk edge</text>
+  <text x="1392" y="992" class="bs">• Soft delete keeps historical paths resolvable</text>
+  <text x="1392" y="1013" class="bs">• Synthetic data only, no PII</text>
+
+  <!-- Orchestrator -> Neo4j -->
+  <path d="M1238,556 L1340,556 L1340,640 L1366,640" fill="none" stroke="#fff" stroke-width="7"/>
+  <line x1="1250" y1="745" x2="1366" y2="745" stroke="#fff" stroke-width="7"/>
+  <path d="M1238,556 L1340,556 L1340,640 L1366,640" fill="none" stroke="#0f766e" stroke-width="2" marker-end="url(#aht)"/>
+  <line x1="1250" y1="745" x2="1366" y2="745" stroke="#0f766e" stroke-width="2" marker-end="url(#aht)"/>
+  <!-- Persistence -> Neo4j -->
+  <line x1="1260" y1="935" x2="1366" y2="935" stroke="#0f766e" stroke-width="2" marker-end="url(#aht)"/>
+  <line x1="1260" y1="1003" x2="1366" y2="1003" stroke="#0f766e" stroke-width="2" marker-end="url(#aht)"/>
+
+  <line x1="402" y1="205" x2="487" y2="205" stroke="#334155" stroke-width="2" marker-start="url(#ah)" marker-end="url(#ah)"/>
+  <!-- Legend -->
+  <g transform="translate(40,1080)">
+    <circle cx="8" cy="8" r="7" fill="#475569"/><text x="22" y="13" class="tiny">Deterministic code (unit-tested, no I/O)</text>
+    <circle cx="290" cy="8" r="7" fill="#7c3aed"/><text x="304" y="13" class="tiny">LLM call — extracts or rephrases, never a source of facts</text>
+    <circle cx="660" cy="8" r="7" fill="#0f766e"/><text x="674" y="13" class="tiny">Graph read/write — the only source of risk facts</text>
+    <text x="1000" y="13" class="tiny">Deploy: web on Vercel · API on Cloud Run (Cloud Build) · Neo4j AuraDB · GitHub Actions keep-alive</text>
+  </g>
+</svg>
+</body></html>

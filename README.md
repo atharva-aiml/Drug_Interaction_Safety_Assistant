@@ -126,40 +126,17 @@ The LLM is used for two narrow jobs: extracting entity names from text and writi
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    subgraph Client
-        UI["Web UI<br/>React SPA (Vercel)"]
-    end
+![DISA system architecture: client input modes, the API's seven-step assistant orchestrator, and the Groq LLM and Neo4j graph it relies on](portfolio/disa-architecture.jpg)
 
-    subgraph Backend["API (Cloud Run)"]
-        API["Express API<br/>/api/v1"]
-        AUTH["Auth middleware<br/>sessions · roles · CSRF"]
-        CHAT["Chat sessions"]
-        NL["Assistant orchestrator"]
-        RX["Prescription parser"]
-        RISK["Risk query engine"]
-        EXP["Explanation service"]
-        IMP["Data import worker"]
-    end
+Each chat turn passes through seven steps. Deterministic code handles the safety guard, name resolution and the intake gate. The LLM (purple in the diagram) only extracts entities and rephrases answers. The graph (green) is the only source of risk facts.
 
-    LLM[["Groq LLM"]]
-    DB[("Neo4j<br/>(AuraDB)")]
+<details>
+<summary><b>Detailed architecture diagram</b> (modules, graph schema and integrity rules)</summary>
+<br/>
 
-    UI -- "HTTPS · JSON / NDJSON" --> API --> AUTH
-    AUTH --> CHAT --> NL
-    AUTH --> RX
-    AUTH --> RISK
-    AUTH --> IMP
-    NL --> RISK
-    NL --> EXP
-    NL -. extract / compose .-> LLM
-    RX -. extract names .-> LLM
-    RISK --> DB
-    EXP --> DB
-    CHAT --> DB
-    IMP --> DB
-```
+![DISA detailed system architecture: client rendering, API modules, LLM usage, and the Neo4j clinical graph and app-state schema](portfolio/disa-architecture-detailed.jpg)
+
+</details>
 
 **Design principles**
 
@@ -462,6 +439,7 @@ pnpm db:migrate && pnpm db:seed
 ├── demo-data/                    # Sample CSV for bulk import
 ├── design/                       # UI design explorations
 ├── docs/                         # Charter, requirements, architecture, build plan
+├── portfolio/                    # Architecture diagrams and project write-up
 ├── docker-compose.yml            # Local Neo4j
 └── cloudbuild.yaml               # Cloud Build config for the API image
 ```
