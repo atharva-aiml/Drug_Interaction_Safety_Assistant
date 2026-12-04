@@ -254,7 +254,7 @@ Create `apps/api/.env`:
 PORT=4000
 NEO4J_URI=bolt://localhost:7687
 NEO4J_USER=neo4j
-NEO4J_PASSWORD=localdevpassword123
+NEO4J_PASSWORD=password123
 JWT_SECRET=<at least 32 random characters>
 GROQ_API_KEYS=<key1>,<key2>
 ```
